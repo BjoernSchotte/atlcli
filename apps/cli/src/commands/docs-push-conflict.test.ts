@@ -351,4 +351,23 @@ describe("docs subcommands given ./dir from the parent directory", () => {
     expect(puts).toEqual([3]);
     expect(await storedPaths()).toEqual({ [`${SLUG}.md`]: PAGE_ID });
   });
+
+  it("watch pushes a mermaid fence as the macro the profile selects", async () => {
+    const { pushWatchedFile } = await import("./docs.js");
+    const { ConfluenceClient } = await import("@atlcli/confluence");
+    const { findAtlcliDir, readState } = await import("@atlcli/confluence/internal");
+    await writeFile(file(), (await readFile(file(), "utf8")).replace("Original body.", "```mermaid\ngraph TD\n  A --> B\n```"));
+    const cwd = process.cwd();
+    process.chdir(parent());
+    try {
+      const atlcliDir = findAtlcliDir(rel());
+      const client = new ConfluenceClient({ name: "stub", baseUrl: server.url.origin, deploymentType: "data-center", auth: { type: "bearer", pat: "stub-token" } });
+      const watched = join(rel(), `${SLUG}.md`);
+      await pushWatchedFile({ client, space: "DOCSY", opts: { json: true }, atlcliDir, state: await readState(atlcliDir!), mermaidMacro: "narva" }, watched);
+    } finally {
+      process.chdir(cwd);
+    }
+    expect(storage).toContain("<ac:adf-extension>");
+    expect(storage).not.toContain('ac:name="mermaid"');
+  });
 });

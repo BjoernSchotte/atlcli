@@ -35,6 +35,7 @@ export * from "./emoji-projection.js";
 export * from "./asset-budget.js";
 export * from "./compose-document.js";
 export * from "./export-blocks.js";
+export type { MermaidMacro } from "./mermaid-macro.js";
 export * from "./datasource.js";
 export * from "./html-to-blocks.js";
 export * from "./chart-macro.js";

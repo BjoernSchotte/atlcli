@@ -43,7 +43,28 @@ sources return as editable Mermaid fences through `wiki docs pull`, `wiki sh`
 and WebDAV. The shared Storage and Cloud ADF export adapters also pass these
 sources to the existing PDF/DOCX diagram renderer.
 
-**Compatibility:** this mapping targets the named app, not every marketplace
+### Free alternative: Narva "Mermaid Diagram"
+
+The free [Narva Mermaid app](https://help.narva.net/mermaid) (a Confluence Cloud
+Forge app) is supported as well. Fences stay ` ```mermaid `; set the macro that
+`push` writes on the profile in `~/.atlcli/config.json`:
+
+```json
+{ "profiles": { "work": { "mermaidMacro": "narva" } } }
+```
+
+| Value | Macro written on push |
+|-------|-----------------------|
+| `mermaid-integration` (default) | Mermaid Integration for Confluence |
+| `narva` | Narva Mermaid Diagram |
+
+`wiki docs pull`, `wiki sh`, WebDAV and exports read **both** macros into the same
+fence, whatever the setting, so pages from either app round-trip. The Narva macro
+has no themes: a ` ```mermaid{theme="…"} ` fence is still written as the Mermaid
+Integration macro. `mermaidMacro` applies to `wiki page`, `wiki docs push`/`create`/`watch`
+and `wiki docs sync`.
+
+**Compatibility:** this mapping targets the named apps, not every marketplace
 Mermaid app. Missing app installation means Confluence cannot render the macro.
 Attachment-backed v2 macros, malformed bodies and unrecognized parameters stay
 in the existing `:::confluence` raw-XML form; atlcli does not silently convert

@@ -32,6 +32,12 @@ export type Profile = {
   project?: string;
   /** Profile-specific Confluence space key */
   space?: string;
+  /**
+   * Confluence macro that ```mermaid fences are pushed as: the paid
+   * "Mermaid Integration for Confluence" (default) or the free Narva
+   * "Mermaid Diagram" Forge app. Pull decodes both.
+   */
+  mermaidMacro?: "mermaid-integration" | "narva";
   /** Profile-specific Jira board ID */
   board?: number;
   /** Path to a custom CA certificate file (PEM format) for self-signed/private CA certificates */

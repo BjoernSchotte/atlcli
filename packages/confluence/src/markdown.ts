@@ -1,4 +1,4 @@
-import { mermaidMacroSource } from "./mermaid-macro.js";
+import { mermaidMacroSource, narvaMermaidStorage, type MermaidMacro } from "./mermaid-macro.js";
 import MarkdownIt from "markdown-it";
 import taskLists from "markdown-it-task-lists";
 import sub from "markdown-it-sub";
@@ -46,7 +46,7 @@ import { sha256HexOfUtf8 } from "./sha256.js";
 import { encodeBase64, decodeBase64 } from "@atlcli/core";
 import { stripFrontmatter } from "./frontmatter.js";
 import { normalizeEmojiShortName } from "./emoji-projection.js";
-import { parseXml, type XmlElement } from "./export-blocks.js";
+import { narvaMermaidSourceFromAdfExtension, parseXml, type XmlElement } from "./export-blocks.js";
 import { decodeHTML } from "entities";
 import { mentionIdFromAttributes, STORAGE_MENTION_PATTERN, USERKEY_MENTION_PREFIX } from "./mention-ids.js";
 
@@ -68,6 +68,11 @@ export interface ConversionOptions {
    * mention's storage carries no link body. Without a name the id is shown.
    */
   mentionNames?: ReadonlyMap<string, string>;
+  /**
+   * Macro a ```mermaid fence is written as on push. Pull decodes both.
+   * Default `"mermaid-integration"`; `"narva"` is the free Narva Forge app.
+   */
+  mermaidMacro?: MermaidMacro;
 }
 
 /** URL patterns for detecting Atlassian product URLs */
@@ -124,13 +129,18 @@ const md = new MarkdownIt({
 // space of the next line (in storage and ADF), so write the break alone.
 md.renderer.rules.hardbreak = () => "<br />";
 
+/** Macro for ```mermaid fences during the current (synchronous) markdownToStorage call. */
+let activeMermaidMacro: MermaidMacro | undefined;
+
 md.renderer.rules.fence = (tokens, idx) => {
   const token = tokens[idx];
   const info = (token.info || "").trim();
   const content = token.content;
 
   // This macro requires Mermaid Integration for Confluence to be installed.
-  const mermaid = info.match(/^mermaid(?:\{theme="(default|forest|dark|neutral)"\})?$/i);
+  const narva = activeMermaidMacro === "narva";
+  const mermaid = info.match(narva ? /^mermaid$/i : /^mermaid(?:\{theme="(default|forest|dark|neutral)"\})?$/i);
+  if (mermaid && narva) return narvaMermaidStorage(content);
   if (mermaid) {
     const theme = (mermaid[1] ?? "default").toLowerCase();
     return `<ac:structured-macro ac:name="mermaid" ac:schema-version="1"><ac:parameter ac:name="theme">${theme}</ac:parameter>${serializePlainTextBody(JSON.stringify({ diagramDefinition: content }))}</ac:structured-macro>`;
@@ -204,6 +214,16 @@ const DRAWIO_MANAGED_MACRO_REGEX = /^<!--atlcli:drawio(?:\/v1)?\n([\s\S]*?)\n-->
  * @param options - Optional conversion options (baseUrl for smart links, warnings)
  */
 export function markdownToStorage(markdown: string, options?: ConversionOptions): string {
+  const previousMermaidMacro = activeMermaidMacro;
+  activeMermaidMacro = options?.mermaidMacro;
+  try {
+    return markdownToStorageInner(markdown, options);
+  } finally {
+    activeMermaidMacro = previousMermaidMacro;
+  }
+}
+
+function markdownToStorageInner(markdown: string, options?: ConversionOptions): string {
   // Strip frontmatter before processing (defensive - callers should also strip)
   const stripped = stripFrontmatter(markdown);
 
@@ -1577,6 +1597,12 @@ function elementText(node: XmlElement): string {
   return node.children.map((c) => (c.type === "text" ? c.text : elementText(c))).join("");
 }
 
+/** Diagram source of a Narva Mermaid `ac:adf-extension`, else undefined. */
+function narvaMermaidSourceFromStorage(raw: string): string | undefined {
+  const root = parseXml(raw)[0];
+  return root && root.type === "element" ? narvaMermaidSourceFromAdfExtension(root) : undefined;
+}
+
 /**
  * Preprocess Confluence storage to convert macros to placeholder HTML
  * that turndown can process.
@@ -1600,6 +1626,12 @@ function preprocessStorageMacros(storage: string, options?: ConversionOptions): 
       return `<pre data-macro="mermaid" data-theme="${theme}"><code>${escapeHtml(source)}</code></pre>`;
     },
   );
+
+  // Narva "Mermaid Diagram" (Forge): only the primary node, not its fallback copy.
+  storage = storage.replace(/<ac:adf-extension>[\s\S]*?<\/ac:adf-extension>/g, (raw) => {
+    const source = narvaMermaidSourceFromStorage(raw);
+    return source === undefined ? raw : `<pre data-macro="mermaid" data-theme="default"><code>${escapeHtml(source)}</code></pre>`;
+  });
 
   // Convert smart links with data-card-appearance (inline mode)
   // <a href="..." data-card-appearance="inline">text</a>

@@ -1,5 +1,5 @@
 import { applyInlineColors, inlineCssColor } from "./inline-colors.js";
-import { mermaidMacroSource } from "./mermaid-macro.js";
+import { isNarvaMermaidKey, mermaidMacroSource } from "./mermaid-macro.js";
 /**
  * Intermediate export model (spec 004 Task 2, also consumed by spec 005 Typst).
  *
@@ -771,6 +771,11 @@ function handleBlockElement(el: XmlElement, ctx: WalkCtx): ExportBlock[] {
       return [{ type: "codeBlock", code: elementText(el), hideLineNumbers: true }];
     case "ac:structured-macro":
       return walkMacro(el, ctx);
+    case "ac:adf-extension": {
+      const source = narvaMermaidSourceFromAdfExtension(el);
+      if (source !== undefined) return [{ type: "codeBlock", language: "mermaid", code: source }];
+      return walkBlocks(el.children, ctx);
+    }
     case "ac:adf-node":
       return [walkUnsupportedStorageAdfBlock(el, ctx)];
     default:
@@ -778,6 +783,32 @@ function handleBlockElement(el: XmlElement, ctx: WalkCtx): ExportBlock[] {
       // Unknown block-level element: descend rather than drop its content.
       return walkBlocks(el.children, ctx);
   }
+}
+
+function findAdfParameterElement(node: XmlElement, key: string): XmlElement | undefined {
+  for (const child of node.children) {
+    if (child.type !== "element") continue;
+    if (child.name === "ac:adf-parameter" && child.attrs.key === key) return child;
+    const found = findAdfParameterElement(child, key);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/**
+ * Diagram source of a Narva "Mermaid Diagram" Forge `ac:adf-extension`
+ * (primary node only, not its fallback copy), else undefined.
+ */
+export function narvaMermaidSourceFromAdfExtension(root: XmlElement): string | undefined {
+  const node = root.children.find((c): c is XmlElement => c.type === "element" && c.name === "ac:adf-node");
+  if (!node) return undefined;
+  const key = node.children.find(
+    (c): c is XmlElement => c.type === "element" && c.name === "ac:adf-attribute" && c.attrs.key === "extension-key",
+  );
+  if (!isNarvaMermaidKey(key ? elementText(key).trim() : undefined)) return undefined;
+  const code = findAdfParameterElement(node, "code");
+  const source = code ? elementText(code) : "";
+  return source.trim() ? source : undefined;
 }
 
 function storageAdfNodeType(el: XmlElement): string {

@@ -201,6 +201,7 @@ async function getConversionOptions(
   }
   return {
     baseUrl: profile.baseUrl,
+    mermaidMacro: profile.mermaidMacro,
     emitWarnings: true,
     onWarning: (msg) => console.warn(msg),
   };

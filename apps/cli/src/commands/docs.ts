@@ -425,9 +425,10 @@ async function getClient(
 }
 
 /** Build ConversionOptions from profile baseUrl */
-function buildConversionOptions(baseUrl?: string): ConversionOptions {
+function buildConversionOptions(baseUrl?: string, mermaidMacro?: ConversionOptions["mermaidMacro"]): ConversionOptions {
   return {
     baseUrl,
+    mermaidMacro,
     emitWarnings: true,
     onWarning: (msg) => console.warn(msg),
   };
@@ -2009,6 +2010,7 @@ atlcli:
   for (const filePath of files) {
     const result = await pushFile({
       client, filePath, space, opts, atlcliDir: atlcliDir || undefined, state, baseUrl: dirConfig?.baseUrl,
+      mermaidMacro: getActiveProfile(await loadConfig(), getFlag(flags, "profile"))?.mermaidMacro,
       legacyEditor: hasFlag(flags, "legacy-editor"), force: hasFlag(flags, "force"), conflicts,
     });
     if (result === "updated") updated += 1;
@@ -2202,7 +2204,7 @@ async function handleAdd(args: string[], flags: Record<string, string | boolean 
   }
 
   // Convert to storage format (strip frontmatter if any)
-  const conversionOptions = buildConversionOptions(dirConfig?.baseUrl);
+  const conversionOptions = buildConversionOptions(dirConfig?.baseUrl, getActiveProfile(globalConfig, getFlag(flags, "profile"))?.mermaidMacro);
   const storage = markdownToStorage(markdownContent, conversionOptions);
 
   // Create page in Confluence
@@ -2286,6 +2288,7 @@ async function handleWatch(args: string[], flags: Record<string, string | boolea
   const debounceMs = Number(getFlag(flags, "debounce") ?? 500);
   const atlcliDir = findAtlcliDirWithWarning(dir, opts);
   const dirConfig = atlcliDir ? await readConfig(atlcliDir) : null;
+  const mermaidMacro = getActiveProfile(await loadConfig(), getFlag(flags, "profile"))?.mermaidMacro;
   // The sync state gives push the version of the last pull, so a remote edit is not overwritten (#285).
   const state = atlcliDir ? await readState(atlcliDir) : undefined;
   const force = hasFlag(flags, "force");
@@ -2314,7 +2317,7 @@ async function handleWatch(args: string[], flags: Record<string, string | boolea
 
       for (const file of batch) {
         try {
-          const payload = await pushWatchedFile({ client, space, opts, atlcliDir, state, baseUrl: dirConfig?.baseUrl, force }, file);
+          const payload = await pushWatchedFile({ client, space, opts, atlcliDir, state, baseUrl: dirConfig?.baseUrl, mermaidMacro, force }, file);
           const { result } = payload;
           if (opts.json) {
             process.stdout.write(`${JSON.stringify(payload)}\n`);
@@ -2357,6 +2360,7 @@ export async function pushWatchedFile(
     atlcliDir: string | null;
     state?: AtlcliState;
     baseUrl?: string;
+    mermaidMacro?: ConversionOptions["mermaidMacro"];
     force?: boolean;
   },
   file: string,
@@ -2364,7 +2368,7 @@ export async function pushWatchedFile(
   const conflicts: PushConflict[] = [];
   const result = await pushFile({
     client: ctx.client, filePath: file, space: ctx.space, opts: ctx.opts, atlcliDir: ctx.atlcliDir ?? undefined,
-    state: ctx.state, baseUrl: ctx.baseUrl, force: ctx.force, conflicts,
+    state: ctx.state, baseUrl: ctx.baseUrl, mermaidMacro: ctx.mermaidMacro, force: ctx.force, conflicts,
   });
   if (ctx.atlcliDir && ctx.state) await writeState(ctx.atlcliDir, ctx.state);
   return { schemaVersion: "1", file, result, ...(conflicts.length ? { conflict: conflicts[0] } : {}) };
@@ -2387,13 +2391,14 @@ async function pushFile(params: {
   atlcliDir?: string;
   state?: AtlcliState;
   baseUrl?: string;
+  mermaidMacro?: ConversionOptions["mermaidMacro"];
   legacyEditor?: boolean;
   /** Overwrite a page that changed remotely since the last pull. */
   force?: boolean;
   /** Receives each page that changed remotely while the file changed locally. */
   conflicts?: PushConflict[];
 }): Promise<PushResult> {
-  const { client, filePath, space, opts, atlcliDir, state, baseUrl, legacyEditor, force } = params;
+  const { client, filePath, space, opts, atlcliDir, state, baseUrl, mermaidMacro, legacyEditor, force } = params;
 
   // Read file and parse frontmatter
   const rawContent = await readTextFile(filePath);
@@ -2524,7 +2529,7 @@ async function pushFile(params: {
   }
 
   // Strip frontmatter before converting to storage format
-  const conversionOptions = buildConversionOptions(baseUrl);
+  const conversionOptions = buildConversionOptions(baseUrl, mermaidMacro);
   let storage = markdownToStorage(markdownContent, conversionOptions);
 
   // A page edited remotely since the last pull must not be overwritten (#285).
