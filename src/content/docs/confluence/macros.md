@@ -58,6 +58,11 @@ Forge app) is supported as well. Fences stay ` ```mermaid `; set the macro that
 | `mermaid-integration` (default) | Mermaid Integration for Confluence |
 | `narva` | Narva Mermaid Diagram |
 
+To set it for one synced folder only, add `"mermaidMacro": "narva"` to that
+folder's `.atlcli/config.json`. It overrides the profile setting for `wiki docs
+push`, `create`, `watch` and `sync` run in that folder (`wiki page` commands are
+not tied to a folder and use the profile).
+
 `wiki docs pull`, `wiki sh`, WebDAV and exports read **both** macros into the same
 fence, whatever the setting, so pages from either app round-trip. The Narva macro
 has no themes: a ` ```mermaid{theme="…"} ` fence is still written as the Mermaid

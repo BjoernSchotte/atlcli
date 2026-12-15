@@ -10840,6 +10840,7 @@ export interface AtlcliConfigV1 {
     space: string;
     baseUrl: string;
     profile?: string;
+    mermaidMacro?: MermaidMacro;
     settings?: {
         autoCreatePages?: boolean;
         preserveHierarchy?: boolean;
@@ -10854,6 +10855,7 @@ export interface AtlcliConfigV2 {
     space: string;
     baseUrl: string;
     profile?: string;
+    mermaidMacro?: MermaidMacro;
     settings?: {
         autoCreatePages?: boolean;
         preserveHierarchy?: boolean;

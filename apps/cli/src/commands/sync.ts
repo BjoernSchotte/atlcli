@@ -312,8 +312,13 @@ export async function handleSync(
     await ensureDir(syncOpts.dir);
   }
 
+  // A directory's own `mermaidMacro` wins over the profile's.
+  const dirMermaidMacro = existsSync(join(syncOpts.dir, ".atlcli", "config.json"))
+    ? (await readConfig(syncOpts.dir).catch(() => undefined))?.mermaidMacro
+    : undefined;
+
   // Create sync engine
-  const engine = new SyncEngine(client, syncOpts, opts, profile.baseUrl, profile.mermaidMacro);
+  const engine = new SyncEngine(client, syncOpts, opts, profile.baseUrl, dirMermaidMacro ?? profile.mermaidMacro);
 
   // Initial sync
   await engine.initialSync();

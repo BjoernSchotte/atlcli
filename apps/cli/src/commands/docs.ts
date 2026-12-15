@@ -2010,7 +2010,7 @@ atlcli:
   for (const filePath of files) {
     const result = await pushFile({
       client, filePath, space, opts, atlcliDir: atlcliDir || undefined, state, baseUrl: dirConfig?.baseUrl,
-      mermaidMacro: getActiveProfile(await loadConfig(), getFlag(flags, "profile"))?.mermaidMacro,
+      mermaidMacro: dirConfig?.mermaidMacro ?? getActiveProfile(await loadConfig(), getFlag(flags, "profile"))?.mermaidMacro,
       legacyEditor: hasFlag(flags, "legacy-editor"), force: hasFlag(flags, "force"), conflicts,
     });
     if (result === "updated") updated += 1;
@@ -2204,7 +2204,7 @@ async function handleAdd(args: string[], flags: Record<string, string | boolean 
   }
 
   // Convert to storage format (strip frontmatter if any)
-  const conversionOptions = buildConversionOptions(dirConfig?.baseUrl, getActiveProfile(globalConfig, getFlag(flags, "profile"))?.mermaidMacro);
+  const conversionOptions = buildConversionOptions(dirConfig?.baseUrl, dirConfig?.mermaidMacro ?? getActiveProfile(globalConfig, getFlag(flags, "profile"))?.mermaidMacro);
   const storage = markdownToStorage(markdownContent, conversionOptions);
 
   // Create page in Confluence
@@ -2288,7 +2288,7 @@ async function handleWatch(args: string[], flags: Record<string, string | boolea
   const debounceMs = Number(getFlag(flags, "debounce") ?? 500);
   const atlcliDir = findAtlcliDirWithWarning(dir, opts);
   const dirConfig = atlcliDir ? await readConfig(atlcliDir) : null;
-  const mermaidMacro = getActiveProfile(await loadConfig(), getFlag(flags, "profile"))?.mermaidMacro;
+  const mermaidMacro = dirConfig?.mermaidMacro ?? getActiveProfile(await loadConfig(), getFlag(flags, "profile"))?.mermaidMacro;
   // The sync state gives push the version of the last pull, so a remote edit is not overwritten (#285).
   const state = atlcliDir ? await readState(atlcliDir) : undefined;
   const force = hasFlag(flags, "force");

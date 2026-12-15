@@ -235,7 +235,7 @@ leave that comment untouched so push restores the macro exactly.
 
 Mermaid diagrams are ` ```mermaid ` fences. Push writes the Mermaid Integration
 macro by default, or the free Narva "Mermaid Diagram" Forge macro when the
-profile in `~/.atlcli/config.json` has `"mermaidMacro": "narva"`. Pull reads both.
+profile in `~/.atlcli/config.json` (or the folder's `.atlcli/config.json`, which wins) has `"mermaidMacro": "narva"`. Pull reads both.
 Narva has no themes (`mermaid{theme="…"}` still writes the other macro).
 
 ### Linking between pages

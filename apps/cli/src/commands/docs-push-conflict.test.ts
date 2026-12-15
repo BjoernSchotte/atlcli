@@ -119,6 +119,17 @@ it("refuses to push a locally edited file over a remote edit", async () => {
   expect(storage).toBe("<p>Colleague edit.</p>");
 }, 90_000);
 
+it("a folder's mermaidMacro decides the macro docs push writes", async () => {
+  const configPath = join(tree, ".atlcli", "config.json");
+  const config = JSON.parse(await readFile(configPath, "utf8"));
+  await writeFile(configPath, JSON.stringify({ ...config, mermaidMacro: "narva" }));
+  await writeFile(file(), (await readFile(file(), "utf8")).replace("Original body.", "```mermaid\ngraph TD\n  A --> B\n```"));
+  const push = await runCli(["wiki", "docs", "push", "--json"]);
+  expect(push.exitCode, push.stdout + push.stderr).toBe(0);
+  expect(storage).toContain("<ac:adf-extension>");
+  expect(storage).not.toContain('ac:name="mermaid"');
+}, 90_000);
+
 it("a pull that skips a locally edited file keeps the old base, so push still sees the conflict", async () => {
   remoteEdit();
   await writeFile(file(), (await readFile(file(), "utf8")).replace("Original body.", "My edit."));
