@@ -407,6 +407,7 @@ export type Profile = {
     cloudId?: string;
     project?: string;
     space?: string;
+    mermaidMacro?: "mermaid-integration" | "narva";
     board?: number;
     tlsCaFile?: string;
     tlsSkipVerify?: boolean;
@@ -1375,6 +1376,7 @@ export type Profile = {
     cloudId?: string;
     project?: string;
     space?: string;
+    mermaidMacro?: "mermaid-integration" | "narva";
     board?: number;
     tlsCaFile?: string;
     tlsSkipVerify?: boolean;
@@ -2390,6 +2392,7 @@ export type Profile = {
     cloudId?: string;
     project?: string;
     space?: string;
+    mermaidMacro?: "mermaid-integration" | "narva";
     board?: number;
     tlsCaFile?: string;
     tlsSkipVerify?: boolean;
@@ -3436,6 +3439,7 @@ export type Profile = {
     cloudId?: string;
     project?: string;
     space?: string;
+    mermaidMacro?: "mermaid-integration" | "narva";
     board?: number;
     tlsCaFile?: string;
     tlsSkipVerify?: boolean;

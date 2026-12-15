@@ -87,7 +87,7 @@ and never make a network call.
 | `multiexcerpt`, `multiexcerpt-macro` | Body rendered in place | Body rendered in place |
 | `toc` | Computed outline | Word `TOC` field |
 | `chart` | Shared TanStack vector SVG plus exact-value table | Shared TanStack SVG with PNG compatibility fallback plus exact-value table |
-| ```` ```mermaid ```` fences | Vector SVG; unsupported types degrade to source | Vector SVG with a PNG fallback; unsupported types degrade to source |
+| ```` ```mermaid ```` fences (Mermaid Integration and Narva macros) | Vector SVG; unsupported types degrade to source | Vector SVG with a PNG fallback; unsupported types degrade to source |
 
 The Confluence `chart` macro supports Pie, Bar, Line, Area, XY Area, XY Bar,
 XY Line, XY Step, XY Step Area, Scatter, Time Series, and Gantt from Cloud ADF

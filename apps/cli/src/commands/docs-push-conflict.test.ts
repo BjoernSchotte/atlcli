@@ -119,6 +119,17 @@ it("refuses to push a locally edited file over a remote edit", async () => {
   expect(storage).toBe("<p>Colleague edit.</p>");
 }, 90_000);
 
+it("a folder's mermaidMacro decides the macro docs push writes", async () => {
+  const configPath = join(tree, ".atlcli", "config.json");
+  const config = JSON.parse(await readFile(configPath, "utf8"));
+  await writeFile(configPath, JSON.stringify({ ...config, mermaidMacro: "narva" }));
+  await writeFile(file(), (await readFile(file(), "utf8")).replace("Original body.", "```mermaid\ngraph TD\n  A --> B\n```"));
+  const push = await runCli(["wiki", "docs", "push", "--json"]);
+  expect(push.exitCode, push.stdout + push.stderr).toBe(0);
+  expect(storage).toContain("<ac:adf-extension>");
+  expect(storage).not.toContain('ac:name="mermaid"');
+}, 90_000);
+
 it("a pull that skips a locally edited file keeps the old base, so push still sees the conflict", async () => {
   remoteEdit();
   await writeFile(file(), (await readFile(file(), "utf8")).replace("Original body.", "My edit."));
@@ -350,5 +361,24 @@ describe("docs subcommands given ./dir from the parent directory", () => {
     }
     expect(puts).toEqual([3]);
     expect(await storedPaths()).toEqual({ [`${SLUG}.md`]: PAGE_ID });
+  });
+
+  it("watch pushes a mermaid fence as the macro the profile selects", async () => {
+    const { pushWatchedFile } = await import("./docs.js");
+    const { ConfluenceClient } = await import("@atlcli/confluence");
+    const { findAtlcliDir, readState } = await import("@atlcli/confluence/internal");
+    await writeFile(file(), (await readFile(file(), "utf8")).replace("Original body.", "```mermaid\ngraph TD\n  A --> B\n```"));
+    const cwd = process.cwd();
+    process.chdir(parent());
+    try {
+      const atlcliDir = findAtlcliDir(rel());
+      const client = new ConfluenceClient({ name: "stub", baseUrl: server.url.origin, deploymentType: "data-center", auth: { type: "bearer", pat: "stub-token" } });
+      const watched = join(rel(), `${SLUG}.md`);
+      await pushWatchedFile({ client, space: "DOCSY", opts: { json: true }, atlcliDir, state: await readState(atlcliDir!), mermaidMacro: "narva" }, watched);
+    } finally {
+      process.chdir(cwd);
+    }
+    expect(storage).toContain("<ac:adf-extension>");
+    expect(storage).not.toContain('ac:name="mermaid"');
   });
 });

@@ -1,4 +1,4 @@
-import { mermaidMacroSource } from "./mermaid-macro.js";
+import { isNarvaMermaidKey, mermaidMacroSource } from "./mermaid-macro.js";
 import type {
   AdfDocument,
   AdfJsonValue,
@@ -1163,6 +1163,12 @@ function decodeExtension(node: AdfNode, ctx: DecodeContext, path: string): Expor
   if (extensionKey === "mermaid" && !params.some((param) => param.name === "filename")) {
     const source = mermaidMacroSource(params.find((param) => param.name === "__bodycontent")?.text ?? "");
     if (source !== undefined) return { type: "codeBlock", language: "mermaid", code: source };
+  }
+  if (isNarvaMermaidKey(extensionKey)) {
+    const parameters = node.attrs?.parameters;
+    const guest = parameters && !Array.isArray(parameters) && typeof parameters === "object" ? parameters.guestParams : undefined;
+    const code = guest && !Array.isArray(guest) && typeof guest === "object" ? guest.code : undefined;
+    if (typeof code === "string" && code.trim()) return { type: "codeBlock", language: "mermaid", code };
   }
   if (isChartMacroName(extensionKey)) {
     const result = normalizeChartMacro(params, body, "cloud-adf");

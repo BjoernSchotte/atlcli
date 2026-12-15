@@ -1489,6 +1489,7 @@ export interface ConversionOptions {
     emitWarnings?: boolean;
     onWarning?: (message: string) => void;
     mentionNames?: ReadonlyMap<string, string>;
+    mermaidMacro?: MermaidMacro;
 }
 
 // export: createAdfAnnotationResolver
@@ -2608,8 +2609,14 @@ export declare function mentionDisplayText(mention: Pick<Extract<InlineNode, {
     type: "mention";
 }>, "displayName" | "userType">): string;
 
+// export: MermaidMacro
+export type MermaidMacro = "mermaid-integration" | "narva";
+
 // export: minHeadingLevel
 export declare function minHeadingLevel(blocks: readonly HeadingScanBlock[]): number;
+
+// export: narvaMermaidSourceFromAdfExtension
+export declare function narvaMermaidSourceFromAdfExtension(root: XmlElement): string | undefined;
 
 // export: nodeId
 export declare function nodeId(node: ExportNode): string;
@@ -5063,6 +5070,7 @@ export interface ConversionOptions {
     emitWarnings?: boolean;
     onWarning?: (message: string) => void;
     mentionNames?: ReadonlyMap<string, string>;
+    mermaidMacro?: MermaidMacro;
 }
 
 // export: createAdfAnnotationResolver
@@ -6182,8 +6190,14 @@ export declare function mentionDisplayText(mention: Pick<Extract<InlineNode, {
     type: "mention";
 }>, "displayName" | "userType">): string;
 
+// export: MermaidMacro
+export type MermaidMacro = "mermaid-integration" | "narva";
+
 // export: minHeadingLevel
 export declare function minHeadingLevel(blocks: readonly HeadingScanBlock[]): number;
+
+// export: narvaMermaidSourceFromAdfExtension
+export declare function narvaMermaidSourceFromAdfExtension(root: XmlElement): string | undefined;
 
 // export: nodeId
 export declare function nodeId(node: ExportNode): string;
@@ -8637,6 +8651,7 @@ export interface ConversionOptions {
     emitWarnings?: boolean;
     onWarning?: (message: string) => void;
     mentionNames?: ReadonlyMap<string, string>;
+    mermaidMacro?: MermaidMacro;
 }
 
 // export: createAdfAnnotationResolver
@@ -9756,8 +9771,14 @@ export declare function mentionDisplayText(mention: Pick<Extract<InlineNode, {
     type: "mention";
 }>, "displayName" | "userType">): string;
 
+// export: MermaidMacro
+export type MermaidMacro = "mermaid-integration" | "narva";
+
 // export: minHeadingLevel
 export declare function minHeadingLevel(blocks: readonly HeadingScanBlock[]): number;
+
+// export: narvaMermaidSourceFromAdfExtension
+export declare function narvaMermaidSourceFromAdfExtension(root: XmlElement): string | undefined;
 
 // export: nodeId
 export declare function nodeId(node: ExportNode): string;
@@ -10819,6 +10840,7 @@ export interface AtlcliConfigV1 {
     space: string;
     baseUrl: string;
     profile?: string;
+    mermaidMacro?: MermaidMacro;
     settings?: {
         autoCreatePages?: boolean;
         preserveHierarchy?: boolean;
@@ -10833,6 +10855,7 @@ export interface AtlcliConfigV2 {
     space: string;
     baseUrl: string;
     profile?: string;
+    mermaidMacro?: MermaidMacro;
     settings?: {
         autoCreatePages?: boolean;
         preserveHierarchy?: boolean;
@@ -11922,6 +11945,7 @@ export interface ConversionOptions {
     emitWarnings?: boolean;
     onWarning?: (message: string) => void;
     mentionNames?: ReadonlyMap<string, string>;
+    mermaidMacro?: MermaidMacro;
 }
 
 // export: convertLegacyStateToExport
@@ -13146,6 +13170,9 @@ export declare function moveToPosition(client: ConfluenceClient, pageId: string,
     moved: boolean;
     page: ConfluencePage;
 }>;
+
+// export: narvaMermaidSourceFromAdfExtension
+export declare function narvaMermaidSourceFromAdfExtension(root: XmlElement): string | undefined;
 
 // export: naturalCompare
 export declare function naturalCompare(a: string, b: string): number;
@@ -15748,6 +15775,7 @@ export interface ConversionOptions {
     emitWarnings?: boolean;
     onWarning?: (message: string) => void;
     mentionNames?: ReadonlyMap<string, string>;
+    mermaidMacro?: MermaidMacro;
 }
 
 // export: createAdfAnnotationResolver
@@ -16867,8 +16895,14 @@ export declare function mentionDisplayText(mention: Pick<Extract<InlineNode, {
     type: "mention";
 }>, "displayName" | "userType">): string;
 
+// export: MermaidMacro
+export type MermaidMacro = "mermaid-integration" | "narva";
+
 // export: minHeadingLevel
 export declare function minHeadingLevel(blocks: readonly HeadingScanBlock[]): number;
+
+// export: narvaMermaidSourceFromAdfExtension
+export declare function narvaMermaidSourceFromAdfExtension(root: XmlElement): string | undefined;
 
 // export: nodeId
 export declare function nodeId(node: ExportNode): string;

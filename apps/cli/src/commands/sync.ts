@@ -312,8 +312,13 @@ export async function handleSync(
     await ensureDir(syncOpts.dir);
   }
 
+  // A directory's own `mermaidMacro` wins over the profile's.
+  const dirMermaidMacro = existsSync(join(syncOpts.dir, ".atlcli", "config.json"))
+    ? (await readConfig(syncOpts.dir).catch(() => undefined))?.mermaidMacro
+    : undefined;
+
   // Create sync engine
-  const engine = new SyncEngine(client, syncOpts, opts, profile.baseUrl);
+  const engine = new SyncEngine(client, syncOpts, opts, profile.baseUrl, dirMermaidMacro ?? profile.mermaidMacro);
 
   // Initial sync
   await engine.initialSync();
@@ -393,7 +398,10 @@ class SyncEngine {
   private homePageId: string | undefined; // Space home page ID for flattening hierarchy
   private stateWrites = new StateWrites(() => writeState(this.atlcliDir, this.state!));
 
-  constructor(client: ConfluenceClient, opts: SyncOptions, outputOpts: OutputOptions, baseUrl: string) {
+  private readonly mermaidMacro?: ConversionOptions["mermaidMacro"];
+
+  constructor(client: ConfluenceClient, opts: SyncOptions, outputOpts: OutputOptions, baseUrl: string, mermaidMacro?: ConversionOptions["mermaidMacro"]) {
+    this.mermaidMacro = mermaidMacro;
     this.lockFilePath = join(opts.dir, ".atlcli", ".sync.lock");
     this.client = client;
     this.opts = opts;
@@ -405,6 +413,7 @@ class SyncEngine {
   private get conversionOptions(): ConversionOptions {
     return {
       baseUrl: this.baseUrl,
+      mermaidMacro: this.mermaidMacro,
       emitWarnings: true,
       onWarning: (msg) => console.warn(msg),
     };

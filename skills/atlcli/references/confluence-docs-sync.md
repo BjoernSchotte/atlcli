@@ -233,6 +233,11 @@ a column converts as a nested macro. A `:::confluence name` block holds an
 unrecognized macro, and any macros inside it, as raw XML in `<!--raw ... -->`;
 leave that comment untouched so push restores the macro exactly.
 
+Mermaid diagrams are ` ```mermaid ` fences. Push writes the Mermaid Integration
+macro by default, or the free Narva "Mermaid Diagram" Forge macro when the
+profile in `~/.atlcli/config.json` (or the folder's `.atlcli/config.json`, which wins) has `"mermaidMacro": "narva"`. Pull reads both.
+Narva has no themes (`mermaid{theme="…"}` still writes the other macro).
+
 ### Linking between pages
 
 `check` and `status --links` understand a link to another synced page as a

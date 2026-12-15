@@ -11,6 +11,7 @@
 import { join, dirname, relative, resolve, sep } from "path";
 import { existsSync } from "fs";
 import { mkdir, readFile, writeFile, unlink } from "fs/promises";
+import type { MermaidMacro } from "./mermaid-macro.js";
 import { createSyncDb } from "./sync-db/index.js";
 import type { SyncDbAdapter, PageRecord, AttachmentRecord, LinkRecord } from "./sync-db/types.js";
 import { extractLinksFromStorage } from "./link-extractor-storage.js";
@@ -62,6 +63,11 @@ export interface AtlcliConfigV1 {
   space: string;
   baseUrl: string;
   profile?: string;
+  /**
+   * Macro ```mermaid fences are pushed as from this directory, overriding the
+   * profile's `mermaidMacro`.
+   */
+  mermaidMacro?: MermaidMacro;
   settings?: {
     autoCreatePages?: boolean;
     preserveHierarchy?: boolean;
@@ -78,6 +84,11 @@ export interface AtlcliConfigV2 {
   space: string;
   baseUrl: string;
   profile?: string;
+  /**
+   * Macro ```mermaid fences are pushed as from this directory, overriding the
+   * profile's `mermaidMacro`.
+   */
+  mermaidMacro?: MermaidMacro;
   settings?: {
     autoCreatePages?: boolean;
     preserveHierarchy?: boolean;
