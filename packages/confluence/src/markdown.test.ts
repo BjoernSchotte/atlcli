@@ -207,7 +207,7 @@ describe("storageToMarkdown", () => {
     expect(md).toBe(
       "| Type | Description |\n" +
       "| --- | --- |\n" +
-      "| **Story** | First line<br>Second \\| line |\n"
+      "| **Story** | First line<br />Second \\| line |\n"
     );
   });
 

@@ -458,6 +458,7 @@ Storage writers are available.
 A pull followed by a push without Markdown edits keeps these constructs as they were on the page:
 
 - **Quotes and punctuation** are written exactly as typed. Push does not turn `"…"` or `'…'` into typographic quotes, and does not replace `--`, `...` or `(c)`. Type `„…“` or `«…»` yourself when you want them.
+- **Table-cell line breaks** are exported as `<br />`. Push also accepts inline `<br>` from existing Markdown files and closes the tag for Storage XHTML without rewriting code examples or preserved macro XML.
 - **Table layout** (table width, alignment and column widths) comes down as a comment directly above the Markdown table:
 
   ```markdown

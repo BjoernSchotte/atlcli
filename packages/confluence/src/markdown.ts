@@ -124,6 +124,14 @@ const md = new MarkdownIt({
 // space of the next line (in storage and ADF), so write the break alone.
 md.renderer.rules.hardbreak = () => "<br />";
 
+// Raw inline HTML bypasses markdown-it's XHTML rendering, including table <br>s.
+md.renderer.rules.html_inline = (tokens, idx) => {
+  const html = tokens[idx].content;
+  return /^<br(?=[\s/>])/i.test(html) && !html.endsWith("/>")
+    ? `${html.slice(0, -1).trimEnd()} />`
+    : html;
+};
+
 md.renderer.rules.fence = (tokens, idx) => {
   const token = tokens[idx];
   const info = (token.info || "").trim();
@@ -2641,7 +2649,7 @@ export function storageToMarkdown(storage: string, options?: ConversionOptions):
     replacement: (content, node) => {
       const normalizedContent = content
         .trim()
-        .replace(/[ \t]*\n+[ \t]*/g, "<br>")
+        .replace(/[ \t]*\n+[ \t]*/g, "<br />")
         .replace(/\\*\|/g, (match) => {
           const backslashes = match.slice(0, -1);
           return backslashes.length % 2 === 0 ? `${backslashes}\\|` : match;
