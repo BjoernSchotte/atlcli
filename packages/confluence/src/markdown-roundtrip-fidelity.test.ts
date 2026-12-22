@@ -20,6 +20,35 @@ const PAGE =
 /** Pull then push: the storage a push writes for an unedited Markdown file. */
 const roundTrip = (storage: string) => markdownToStorage(storageToMarkdown(storage));
 
+describe("literal angle brackets survive pull -> push (#414)", () => {
+  test("table placeholders retain their text semantics next to bold formatting", () => {
+    const storage =
+      "<table><tbody><tr><th>Service</th></tr>" +
+      "<tr><td>&lt;SERVICE-NAME&gt;<strong>-grpc</strong></td></tr></tbody></table>";
+    const markdown = storageToMarkdown(storage);
+    const out = markdownToStorage(markdown);
+
+    expect(out).toContain("<td>&lt;SERVICE-NAME&gt;<strong>-grpc</strong></td>");
+    expect(storageToMarkdown(out)).toBe(markdown);
+  });
+
+  test.each([
+    "&lt;SERVICE-NAME&gt;",
+    "&lt;/SERVICE-NAME&gt;",
+    "&lt;br /&gt;",
+    "&lt;!--literal comment--&gt;",
+  ])("paragraph text remains literal: %s", (text) => {
+    expect(roundTrip(`<p>${text}</p>`)).toBe(`<p>${text}</p>\n`);
+  });
+
+  test.each([
+    "`<SERVICE-NAME>`\n",
+    "```\n<SERVICE-NAME>\n```\n",
+  ])("code does not acquire text escapes: %s", (markdown) => {
+    expect(storageToMarkdown(markdownToStorage(markdown))).toBe(markdown);
+  });
+});
+
 describe("pull -> push round-trip fidelity", () => {
   test("straight quotes stay straight", () => {
     const out = roundTrip(PAGE);

@@ -458,6 +458,7 @@ Storage writers are available.
 A pull followed by a push without Markdown edits keeps these constructs as they were on the page:
 
 - **Quotes and punctuation** are written exactly as typed. Push does not turn `"…"` or `'…'` into typographic quotes, and does not replace `--`, `...` or `(c)`. Type `„…“` or `«…»` yourself when you want them.
+- **Literal angle brackets** in text are escaped on pull: `<SERVICE-NAME>` becomes `\<SERVICE-NAME>` in Markdown so push keeps it as text, not an HTML tag. Keep the escape when editing. Inline code, code blocks and preserved macro XML are not changed by this text escaping.
 - **Table layout** (table width, alignment and column widths) comes down as a comment directly above the Markdown table:
 
   ```markdown

@@ -132,6 +132,10 @@ writes `id` and `title`, and the page title on push comes from frontmatter
 `title`, not from the filename or the H1. Changing `title` renames the page.
 Version tracking lives in `.atlcli/`, not in the file.
 
+Literal angle-bracket text such as `<SERVICE-NAME>` is pulled as
+`\<SERVICE-NAME>`. Keep the escape: without it, push interprets the placeholder
+as raw HTML instead of text. Code and preserved macro XML are not text-escaped.
+
 Directory layout mirrors the Confluence hierarchy:
 
 | Confluence | Local |

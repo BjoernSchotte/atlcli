@@ -2632,6 +2632,11 @@ export function storageToMarkdown(storage: string, options?: ConversionOptions):
   });
   service.use(gfm);
 
+  // Turndown leaves literal '<' unescaped, but our Markdown renderer allows HTML.
+  // Escape text nodes only; code and HTML emitted by replacement rules stay intact.
+  const escapeText = service.escape.bind(service);
+  service.escape = (text) => escapeText(text).replace(/</g, "\\<");
+
   // Confluence wraps table-cell content in block elements such as <p>. Turndown
   // renders those blocks with surrounding newlines, while the GFM table plugin
   // inserts the result verbatim between pipes. Normalize only table cells so a
