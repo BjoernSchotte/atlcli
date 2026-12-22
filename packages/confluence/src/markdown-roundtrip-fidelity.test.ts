@@ -20,6 +20,34 @@ const PAGE =
 /** Pull then push: the storage a push writes for an unedited Markdown file. */
 const roundTrip = (storage: string) => markdownToStorage(storageToMarkdown(storage));
 
+describe("raw inline line breaks use valid Storage XHTML", () => {
+  test.each([
+    ["<br>", "<br />"],
+    ["<BR>", "<BR />"],
+    ['<br title="one > two">', '<br title="one > two" />'],
+    ["<br/>", "<br/>"],
+  ])("normalizes %s in existing Markdown tables", (input, expected) => {
+    const markdown = `| Text |\n| --- |\n| first${input}second |`;
+    expect(markdownToStorage(markdown)).toContain(`<td>first${expected}second</td>`);
+  });
+
+  test("does not rewrite literal line-break examples or comments", () => {
+    const out = markdownToStorage("`<br>` and &lt;br&gt; <!-- <br> -->");
+    expect(out).toContain("<code>&lt;br&gt;</code>");
+    expect(out).toContain("and &lt;br&gt;");
+    expect(out).toContain("<!-- <br> -->");
+  });
+
+  test("table-cell line breaks survive pull -> push", () => {
+    const storage =
+      "<table><tbody><tr><th>Text</th></tr>" +
+      "<tr><td><p>first<br />second</p><p>third</p></td></tr></tbody></table>";
+    const markdown = storageToMarkdown(storage);
+    expect(markdown).toContain("first<br />second<br />third");
+    expect(markdownToStorage(markdown)).toContain("<td>first<br />second<br />third</td>");
+  });
+});
+
 describe("pull -> push round-trip fidelity", () => {
   test("straight quotes stay straight", () => {
     const out = roundTrip(PAGE);

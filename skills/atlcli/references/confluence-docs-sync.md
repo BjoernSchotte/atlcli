@@ -132,6 +132,9 @@ writes `id` and `title`, and the page title on push comes from frontmatter
 `title`, not from the filename or the H1. Changing `title` renames the page.
 Version tracking lives in `.atlcli/`, not in the file.
 
+Table-cell line breaks are pulled as `<br />`. Existing inline `<br>` tags are
+closed automatically on push; code examples and preserved macro XML are left alone.
+
 Directory layout mirrors the Confluence hierarchy:
 
 | Confluence | Local |
