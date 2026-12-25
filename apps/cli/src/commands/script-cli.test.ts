@@ -67,6 +67,18 @@ const pageJson = (p: Page) => ({
   _links: { webui: `/spaces/${p.space}/pages/${p.id}` },
 });
 
+const SPACE = { id: "1", key: "DOCSY", name: "Docsy", type: "global" };
+const pageV2 = (p: Page, withBody = false) => ({
+  id: p.id,
+  status: "current",
+  title: p.title,
+  spaceId: SPACE.id,
+  parentId: p.parentId,
+  version: { number: p.version },
+  ...(withBody ? { body: { storage: { value: p.storage, representation: "storage" } } } : {}),
+  _links: { webui: `/spaces/${p.space}/pages/${p.id}` },
+});
+
 beforeAll(async () => {
   server = Bun.serve({
     port: 0,
@@ -181,6 +193,49 @@ beforeAll(async () => {
         page.labels.push(...body.map((l: { name: string }) => l.name));
         return Response.json({ results: page.labels.map((name) => ({ prefix: "global", name })) });
       }
+      if (path === "/wiki/api/v2/spaces") {
+        const keys = url.searchParams.getAll("keys").flatMap((k) => k.split(","));
+        return Response.json({ results: keys.includes(SPACE.key) ? [SPACE] : [], _links: {} });
+      }
+      if (path === `/wiki/api/v2/spaces/${SPACE.id}`) return Response.json(SPACE);
+      if (path === "/wiki/api/v2/pages" && req.method === "GET") {
+        const ids = url.searchParams.get("id")?.split(",");
+        const title = url.searchParams.get("title");
+        const results = [...pages.values()]
+          .filter((p) => (!ids || ids.includes(p.id)) && (title === null || p.title === title))
+          .map((p) => pageV2(p));
+        return Response.json({ results, _links: {} });
+      }
+      if (path === "/wiki/api/v2/pages" && req.method === "POST") {
+        const id = String(nextId++);
+        const page: Page = { id, title: body.title, space: SPACE.key, version: 1, storage: body.body.value, labels: [], parentId: body.parentId };
+        pages.set(id, page);
+        return Response.json(pageV2(page));
+      }
+      if ((m = /^\/wiki\/api\/v2\/pages\/(\d+)$/.exec(path))) {
+        const page = pages.get(m[1]!);
+        if (!page) return Response.json({ errors: [{ status: 404, title: "Not Found" }] }, { status: 404 });
+        if (req.method === "DELETE") {
+          pages.delete(page.id);
+          return new Response(null, { status: 204 });
+        }
+        if (req.method === "PUT") {
+          if (body.version.number !== page.version + 1) return Response.json({ errors: [{ status: 409, title: "Version conflict" }] }, { status: 409 });
+          Object.assign(page, { title: body.title, storage: body.body.value, version: body.version.number });
+          return Response.json(pageV2(page));
+        }
+        return Response.json(pageV2(page, url.searchParams.get("body-format") === "storage"));
+      }
+      if ((m = /^\/wiki\/api\/v2\/pages\/(\d+)\/ancestors$/.exec(path))) {
+        const page = pages.get(m[1]!);
+        if (!page) return Response.json({ errors: [{ status: 404, title: "Not Found" }] }, { status: 404 });
+        return Response.json({ results: page.parentId ? [{ id: page.parentId, type: "page" }] : [], _links: {} });
+      }
+      if ((m = /^\/wiki\/api\/v2\/pages\/(\d+)\/labels$/.exec(path))) {
+        const page = pages.get(m[1]!);
+        if (!page) return Response.json({ errors: [{ status: 404, title: "Not Found" }] }, { status: 404 });
+        return Response.json({ results: page.labels.map((name, i) => ({ id: String(i + 1), prefix: "global", name })), _links: {} });
+      }
       if (path === "/hook") {
         bodies.push(["hook", { method: req.method, auth: req.headers.get("authorization"), body }]);
         return new Response(null, { status: 204 });
@@ -269,7 +324,7 @@ describe("script run", () => {
       "POST /rest/api/3/issue/ATLCLI-1/transitions",
       "POST /rest/api/3/issue/ATLCLI-2/comment",
       "POST /rest/api/3/issue/ATLCLI-2/transitions",
-      "PUT /wiki/rest/api/content/900",
+      "PUT /wiki/api/v2/pages/900",
       "POST /wiki/rest/api/content/900/label",
     ]);
     expect(issues.get("ATLCLI-1")!.fields.status.name).toBe("Won't Do");

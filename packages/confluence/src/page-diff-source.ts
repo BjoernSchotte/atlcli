@@ -162,7 +162,7 @@ function semanticSnapshot(
     revision: String(source.version),
     representation: source.body.representation,
     deployment: source.deployment,
-    acquisition: source.body.representation === "atlas_doc_format" ? "rest-v2" : "rest-v1",
+    acquisition: source.deployment === "cloud" ? "rest-v2" : "rest-v1",
   } as const;
   const tree = source.body.representation === "atlas_doc_format"
     ? canonicalizeAdfV1(

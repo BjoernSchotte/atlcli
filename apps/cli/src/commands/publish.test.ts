@@ -241,14 +241,18 @@ test("the acquisition client keeps only the page relations Confluence itself ret
   const originalFetch = globalThis.fetch;
   const base = "https://confluence.example.test/wiki";
   const links: Record<string, Record<string, string>> = {
-    "1": { base, webui: "/spaces/DOCS/pages/1/Guide", editui: "/pages/resumedraft.action?draftId=1" },
-    "2": { base, webui: "/spaces/DOCS/pages/2/Other" },
-    "4": { base, webui: "/display/DOCS/Four", edit: "/pages/resumedraft.action?draftId=4" },
+    "1": { webui: "/spaces/DOCS/pages/1/Guide", editui: "/pages/resumedraft.action?draftId=1" },
+    "2": { webui: "/spaces/DOCS/pages/2/Other" },
+    "4": { webui: "/display/DOCS/Four", editui: "/pages/resumedraft.action?draftId=4" },
     "3": {},
   };
   globalThis.fetch = (async (input: string | URL | Request) => {
-    const id = /\/content\/(\d+)/u.exec(String(input instanceof Request ? input.url : input))![1]!;
-    return new Response(JSON.stringify({ id, title: `Page ${id}`, version: { number: 1 }, body: { storage: { value: "" } }, _links: links[id] }), {
+    const url = String(input instanceof Request ? input.url : input);
+    const id = /\/api\/v2\/pages\/(\d+)/u.exec(url)![1]!;
+    const body = url.includes("/ancestors")
+      ? { results: [], _links: {} }
+      : { id, title: `Page ${id}`, version: { number: 1 }, body: { storage: { value: "" } }, _links: links[id] };
+    return new Response(JSON.stringify(body), {
       status: 200,
       headers: { "content-type": "application/json" },
     });

@@ -66,7 +66,27 @@ describe("page property reads by deployment", () => {
 describe("Confluence page metadata", () => {
   afterEach(() => { globalThis.fetch = originalFetch; });
 
-  test("gets identity, version and parent with no body expansion", async () => {
+  test("Cloud reads identity, version, space and ancestors through v2 with no body", async () => {
+    const requests: RecordedRequest[] = [];
+    globalThis.fetch = routedFetch({
+      "/pages/123": { id: "123", title: "Page", spaceId: "42", parentId: "102",
+        version: { number: 7, createdAt: "2026-09-17T12:34:56Z" }, _links: { webui: "/spaces/DOCSY/pages/123" } },
+      "/pages/123/ancestors": { results: [{ id: "100", type: "page" }, { id: "102", type: "page" }] },
+      "/pages": { results: [{ id: "102", title: "Parent" }, { id: "100", title: "Home" }] },
+      "/spaces/42": { id: "42", key: "DOCSY" },
+    }, requests);
+    const result = await new ConfluenceClient(mockProfile).getPageMetadata("123");
+    expect(requests.every((r) => r.url.pathname.startsWith("/wiki/api/v2/"))).toBe(true);
+    const pageRead = requests.find((r) => r.url.pathname === "/wiki/api/v2/pages/123")!;
+    expect(pageRead.url.searchParams.has("body-format")).toBe(false);
+    expect(result).toMatchObject({ id: "123", spaceKey: "DOCSY", version: 7, parentId: "102", type: "page",
+      url: "https://test.atlassian.net/wiki/spaces/DOCSY/pages/123" });
+    expect(result.ancestors).toEqual([{ id: "100", title: "Home" }, { id: "102", title: "Parent" }]);
+    expect(result).not.toHaveProperty("storage");
+    expect(result.lastModified).toBe("2026-09-17T12:34:56Z");
+  });
+
+  test("Data Center gets identity, version and parent with no body expansion", async () => {
     let requested: URL | undefined;
     globalThis.fetch = mock((url: string) => {
       requested = new URL(url);
@@ -76,8 +96,8 @@ describe("Confluence page metadata", () => {
         body: { storage: { value: "should never escape metadata" } },
       }));
     }) as unknown as typeof fetch;
-    const result = await new ConfluenceClient(mockProfile).getPageMetadata("123");
-    expect(requested!.pathname).toBe("/wiki/rest/api/content/123");
+    const result = await new ConfluenceClient(dcProfile).getPageMetadata("123");
+    expect(requested!.pathname).toBe("/confluence/rest/api/content/123");
     expect(requested!.searchParams.get("expand")).toBe("version,space,ancestors");
     expect(result).toMatchObject({ id: "123", spaceKey: "DOCSY", version: 7, parentId: "102" });
     expect(result).not.toHaveProperty("storage");
@@ -104,7 +124,9 @@ describe("explicit trash confirmation", () => {
       const requests: URL[] = [];
       globalThis.fetch = mock((url: string) => {
         const request = new URL(url); requests.push(request);
-        if (request.pathname.includes("/space/")) return Promise.resolve(Response.json({ id: 42, key: "DOCSY" }));
+        if (request.pathname === "/wiki/api/v2/spaces") {
+          return Promise.resolve(Response.json({ results: [{ id: "42", key: "DOCSY", name: "Docs" }] }));
+        }
         if (state === "missing") return Promise.resolve(Response.json({}, { status: 404 }));
         return Promise.resolve(Response.json({ id: state === "wrong-id" ? "999" : "123",
           status: state === "current" ? "current" : "trashed", spaceId: state === "foreign" ? "99" : "42" }));
@@ -232,6 +254,61 @@ const mockProfile = {
   },
 };
 
+// Data Center keeps the v1 content API that Confluence Cloud answers with 410 Gone.
+const dcProfile = {
+  ...mockProfile,
+  baseUrl: "https://confluence.example.com/confluence",
+  deploymentType: "data-center" as const,
+};
+
+type RecordedRequest = { url: URL; method: string; body: any };
+
+/**
+ * Whether Confluence Cloud answers this v1 request with 410 Gone (checked
+ * against Atlassian's v1 OpenAPI spec and a live site, December 2026).
+ */
+function isRemovedOnCloud(method: string, pathname: string): boolean {
+  const match = /^\/wiki\/rest\/api\/(content|space)(\/.*)?$/.exec(pathname);
+  if (!match) return false;
+  const rest = match[2] ?? "";
+  if (match[1] === "space") return method === "GET";
+  if (rest === "/search" || rest === "/archive") return false;
+  if (/^\/[^/]+\/(move|restriction|history)\//.test(rest) || /^\/[^/]+\/restriction$/.test(rest)) return false;
+  if (/^\/[^/]+\/(label|child\/attachment)(\/|$)/.test(rest)) return method === "GET";
+  return true;
+}
+
+const GONE_BODY = {
+  statusCode: 410,
+  message: "com.atlassian.confluence.api.service.exceptions.pagesmodes.GoneException: This deprecated endpoint has been removed.",
+};
+
+/**
+ * A fetch that answers by route: `"METHOD /path"` or `"/path"`, where a v2 path
+ * is given below `/wiki/api/v2` and any other path in full. Unrouted requests
+ * answer 404, and on a Cloud host a removed v1 endpoint answers 410 Gone, as
+ * Confluence Cloud does. Every request is recorded.
+ */
+function routedFetch(
+  routes: Record<string, unknown | ((url: URL, body: any) => unknown)>,
+  requests: RecordedRequest[] = [],
+): typeof fetch {
+  return mock((input: string, init: RequestInit = {}) => {
+    const url = new URL(input);
+    const method = init.method ?? "GET";
+    const body = typeof init.body === "string" ? JSON.parse(init.body) : undefined;
+    requests.push({ url, method, body });
+    if (url.hostname.endsWith(".atlassian.net") && isRemovedOnCloud(method, url.pathname)) {
+      return Promise.resolve(Response.json(GONE_BODY, { status: 410 }));
+    }
+    const path = url.pathname.replace(/^\/wiki\/api\/v2(?=\/)/, "");
+    const route = routes[`${method} ${path}`] ?? routes[path];
+    if (route === undefined) return Promise.resolve(Response.json({ message: `unrouted ${method} ${path}` }, { status: 404 }));
+    const answer = typeof route === "function" ? route(url, body) : route;
+    return Promise.resolve(answer instanceof Response ? answer : Response.json(answer));
+  }) as unknown as typeof fetch;
+}
+
 // Store original fetch once at module level
 const originalFetch = globalThis.fetch;
 type RetryScheduler = (delayMs: number, signal?: AbortSignal) => Promise<void>;
@@ -298,7 +375,7 @@ describe("ConfluenceClient", () => {
         );
       }) as unknown as typeof fetch;
 
-      const client = new ConfluenceClient(mockProfile);
+      const client = new ConfluenceClient(dcProfile);
       const result = await client.getPage("123");
 
       expect(callCount).toBe(2);
@@ -330,7 +407,7 @@ describe("ConfluenceClient", () => {
         );
       }) as unknown as typeof fetch;
 
-      const client = new ConfluenceClient(mockProfile);
+      const client = new ConfluenceClient(dcProfile);
       const result = await client.getPage("123");
 
       expect(callCount).toBe(3);
@@ -347,7 +424,7 @@ describe("ConfluenceClient", () => {
         );
       }) as unknown as typeof fetch;
 
-      const client = new ConfluenceClient(mockProfile);
+      const client = new ConfluenceClient(dcProfile);
 
       await expect(client.getPage("123")).rejects.toThrow(
         /rate limited/i
@@ -379,7 +456,7 @@ describe("ConfluenceClient", () => {
         );
       }) as unknown as typeof fetch;
 
-      const client = new ConfluenceClient(mockProfile);
+      const client = new ConfluenceClient(dcProfile);
       const result = await client.getPage("123");
 
       expect(callCount).toBe(2);
@@ -396,7 +473,7 @@ describe("ConfluenceClient", () => {
         );
       }) as unknown as typeof fetch;
 
-      const client = new ConfluenceClient(mockProfile);
+      const client = new ConfluenceClient(dcProfile);
 
       await expect(client.getPage("123")).rejects.toThrow(/404/);
       expect(callCount).toBe(1); // No retry
@@ -414,7 +491,7 @@ describe("ConfluenceClient", () => {
       }) as unknown as typeof fetch;
 
       const controller = new AbortController();
-      const pending = new ConfluenceClient(mockProfile).getPage("123", {
+      const pending = new ConfluenceClient(dcProfile).getPage("123", {
         signal: controller.signal,
       });
 
@@ -511,7 +588,7 @@ describe("ConfluenceClient", () => {
   });
 
   describe("API methods", () => {
-    test("getPage fetches with correct expand parameters", async () => {
+    test("getPage fetches with correct expand parameters on Data Center", async () => {
       let capturedUrl = "";
 
       globalThis.fetch = mock((url: string) => {
@@ -530,14 +607,44 @@ describe("ConfluenceClient", () => {
         );
       }) as unknown as typeof fetch;
 
-      const client = new ConfluenceClient(mockProfile);
+      const client = new ConfluenceClient(dcProfile);
       const result = await client.getPage("123");
 
-      expect(capturedUrl).toContain("/content/123");
+      expect(capturedUrl).toContain("/rest/api/content/123");
       expect(capturedUrl).toContain("expand=body.storage");
       expect(result.id).toBe("123");
       expect(result.title).toBe("Test Page");
       expect(result.version).toBe(5);
+    });
+
+    test("getPage reads the storage body through v2 on Cloud (v1 content is 410 Gone)", async () => {
+      const requests: RecordedRequest[] = [];
+      globalThis.fetch = routedFetch({
+        "/pages/123": { id: "123", title: "Test Page", spaceId: "7", parentId: null,
+          version: { number: 5 }, body: { storage: { value: "<p>content</p>" } } },
+        "/pages/123/ancestors": { results: [] },
+        "/spaces/7": { id: "7", key: "TEST" },
+      }, requests);
+
+      const result = await new ConfluenceClient(mockProfile).getPage("123");
+
+      expect(requests.some((r) => r.url.pathname.includes("/rest/api/"))).toBe(false);
+      const pageRead = requests.find((r) => r.url.pathname === "/wiki/api/v2/pages/123")!;
+      expect(pageRead.url.searchParams.get("body-format")).toBe("storage");
+      expect(result).toMatchObject({ id: "123", title: "Test Page", version: 5, spaceKey: "TEST",
+        parentId: null, ancestors: [], storage: "<p>content</p>" });
+    });
+
+    test("getPage falls back to the blog post endpoint when no page has the id", async () => {
+      globalThis.fetch = routedFetch({
+        "/blogposts/77": { id: "77", title: "Post", spaceId: "7", version: { number: 2 },
+          body: { storage: { value: "<p>post</p>" } } },
+        "/spaces/7": { id: "7", key: "TEST" },
+      });
+
+      const result = await new ConfluenceClient(mockProfile).getPage("77");
+
+      expect(result).toMatchObject({ id: "77", type: "blogpost", spaceKey: "TEST", ancestors: [], storage: "<p>post</p>" });
     });
 
     test("searchPages uses CQL query", async () => {
@@ -565,7 +672,7 @@ describe("ConfluenceClient", () => {
       expect(results.length).toBe(2);
     });
 
-    test("createPage sends correct payload", async () => {
+    test("createPage sends correct payload on Data Center", async () => {
       let capturedBody: any;
 
       globalThis.fetch = mock((url: string, options: RequestInit) => {
@@ -585,7 +692,7 @@ describe("ConfluenceClient", () => {
         );
       }) as unknown as typeof fetch;
 
-      const client = new ConfluenceClient(mockProfile);
+      const client = new ConfluenceClient(dcProfile);
       const result = await client.createPage({
         spaceKey: "TEST",
         title: "New Page",
@@ -599,29 +706,134 @@ describe("ConfluenceClient", () => {
       expect(result.id).toBe("456");
     });
 
-    test("createPage never repeats an ambiguous server error", async () => {
-      let calls = 0;
-      globalThis.fetch = mock(() => {
-        calls++;
-        return Promise.resolve(new Response("ambiguous creation", { status: 503 }));
-      }) as unknown as typeof fetch;
-      const client = new ConfluenceClient(mockProfile);
-      await expect(client.createPage({ spaceKey: "TEST", title: "Recovery", storage: "<p>body</p>" })).rejects.toThrow("503");
-      expect(calls).toBe(1);
+    const cloudSpace = { "/spaces": { results: [{ id: "7", key: "TEST", name: "Test" }] } };
+
+    test("createPage posts a v2 page at the space root on Cloud (v1 content is 410 Gone)", async () => {
+      const requests: RecordedRequest[] = [];
+      globalThis.fetch = routedFetch({
+        ...cloudSpace,
+        "POST /pages": { id: "456", title: "New Page", spaceId: "7", parentId: null, version: { number: 1 } },
+      }, requests);
+
+      const result = await new ConfluenceClient(mockProfile).createPage({
+        spaceKey: "TEST",
+        title: "New Page",
+        storage: "<p>content</p>",
+      });
+
+      const post = requests.find((r) => r.method === "POST")!;
+      expect(post.url.pathname).toBe("/wiki/api/v2/pages");
+      expect(post.url.searchParams.get("root-level")).toBe("true");
+      expect(post.body).toEqual({
+        spaceId: "7",
+        status: "current",
+        title: "New Page",
+        body: { representation: "storage", value: "<p>content</p>" },
+      });
+      expect(result).toMatchObject({ id: "456", title: "New Page", version: 1, spaceKey: "TEST", parentId: null, ancestors: [] });
     });
 
-    test("createPage includes recovery properties in the same POST", async () => {
+    test("createPage nests under the parent and reads ancestors on Cloud", async () => {
+      const requests: RecordedRequest[] = [];
+      globalThis.fetch = routedFetch({
+        ...cloudSpace,
+        "POST /pages": { id: "456", title: "Child", spaceId: "7", parentId: "100", version: { number: 1 } },
+        "/pages/456/ancestors": { results: [{ id: "100", type: "page" }] },
+        "/pages": { results: [{ id: "100", title: "Parent" }] },
+      }, requests);
+
+      const result = await new ConfluenceClient(mockProfile).createPage({
+        spaceKey: "TEST", title: "Child", storage: "<p>c</p>", parentId: "100",
+      });
+
+      const post = requests.find((r) => r.method === "POST")!;
+      expect(post.url.searchParams.has("root-level")).toBe(false);
+      expect(post.body.parentId).toBe("100");
+      expect(result).toMatchObject({ parentId: "100", ancestors: [{ id: "100", title: "Parent" }] });
+    });
+
+    test("createPage posts blog posts to /blogposts without a parent on Cloud", async () => {
+      const requests: RecordedRequest[] = [];
+      globalThis.fetch = routedFetch({
+        ...cloudSpace,
+        "POST /blogposts": { id: "88", title: "News", spaceId: "7", version: { number: 1 } },
+      }, requests);
+
+      const result = await new ConfluenceClient(mockProfile).createPage({
+        spaceKey: "TEST", title: "News", storage: "<p>n</p>", type: "blogpost", parentId: "100", status: "draft",
+      });
+
+      const post = requests.find((r) => r.method === "POST")!;
+      expect(post.url.pathname).toBe("/wiki/api/v2/blogposts");
+      expect(post.url.searchParams.has("root-level")).toBe(false);
+      expect(post.body).not.toHaveProperty("parentId");
+      expect(post.body.status).toBe("draft");
+      expect(result).toMatchObject({ id: "88", type: "blogpost" });
+    });
+
+    test("createPage never repeats an ambiguous server error", async () => {
+      for (const profile of [mockProfile, dcProfile]) {
+        let creates = 0;
+        globalThis.fetch = mock((_url: string, init: RequestInit = {}) => {
+          if (init.method !== "POST") return Promise.resolve(Response.json({ results: [{ id: "7", key: "TEST", name: "Test" }] }));
+          creates++;
+          return Promise.resolve(new Response("ambiguous creation", { status: 503 }));
+        }) as unknown as typeof fetch;
+        const client = new ConfluenceClient(profile);
+        await expect(client.createPage({ spaceKey: "TEST", title: "Recovery", storage: "<p>body</p>" })).rejects.toThrow("503");
+        expect(creates).toBe(1);
+      }
+    });
+
+    test("createPage includes recovery properties in the same POST on Data Center", async () => {
       const requests: { body: any; method: string | undefined }[] = [];
       globalThis.fetch = mock((_url: string, options: RequestInit) => {
         requests.push({ body: JSON.parse(options.body as string), method: options.method });
         return Promise.resolve(new Response(JSON.stringify({ id: "456", version: { number: 1 } }), { status: 200 }));
       }) as unknown as typeof fetch;
-      const client = new ConfluenceClient(mockProfile);
+      const client = new ConfluenceClient(dcProfile);
       await client.createPage({ spaceKey: "TEST", title: "Recovery", storage: "<p>body</p>",
         properties: { "atlcli-vfs-creation": { token: "test-token" } } });
       expect(requests).toHaveLength(1);
       expect(requests[0].method).toBe("POST");
       expect(requests[0].body.metadata.properties).toEqual({ "atlcli-vfs-creation": { value: { token: "test-token" } } });
+    });
+
+    test("createPage writes recovery properties right after the v2 create on Cloud", async () => {
+      const requests: RecordedRequest[] = [];
+      globalThis.fetch = routedFetch({
+        ...cloudSpace,
+        "POST /pages": { id: "456", spaceId: "7", version: { number: 1 } },
+        "POST /pages/456/properties": { id: "1", key: "atlcli-vfs-creation", version: { number: 1 } },
+      }, requests);
+      await new ConfluenceClient(mockProfile).createPage({ spaceKey: "TEST", title: "Recovery", storage: "<p>body</p>",
+        properties: { "atlcli-vfs-creation": { token: "test-token" } } });
+      const posts = requests.filter((r) => r.method === "POST");
+      expect(posts.map((r) => r.url.pathname)).toEqual(["/wiki/api/v2/pages", "/wiki/api/v2/pages/456/properties"]);
+      expect(posts[0].body).not.toHaveProperty("metadata");
+      expect(posts[1].body).toEqual({ key: "atlcli-vfs-creation", value: { token: "test-token" } });
+    });
+
+    test("updatePage PUTs a v2 page or blog post on Cloud", async () => {
+      const requests: RecordedRequest[] = [];
+      globalThis.fetch = routedFetch({
+        "PUT /pages/123": { id: "123", title: "Updated", version: { number: 6 } },
+        "PUT /blogposts/9": { id: "9", title: "Post", version: { number: 3 } },
+      }, requests);
+      const client = new ConfluenceClient(mockProfile);
+      await client.updatePage({ id: "123", title: "Updated", storage: "<p>new</p>", version: 6 });
+      await client.updatePage({ id: "9", title: "Post", storage: "<p>b</p>", version: 3, type: "blogpost" });
+      expect(requests.map((r) => `${r.method} ${r.url.pathname}`)).toEqual([
+        "PUT /wiki/api/v2/pages/123",
+        "PUT /wiki/api/v2/blogposts/9",
+      ]);
+      expect(requests[0].body).toEqual({
+        id: "123",
+        status: "current",
+        title: "Updated",
+        version: { number: 6 },
+        body: { representation: "storage", value: "<p>new</p>" },
+      });
     });
 
     test("updatePage sends version number", async () => {
@@ -760,8 +972,8 @@ describe("ConfluenceClient", () => {
       expect(url).not.toContain("/api/v2/");
     });
 
-    // REST v1 path building: Cloud appends /wiki; a DC context path is honored
-    // verbatim; trailing slashes are normalized.
+    // Path building: Cloud appends /wiki (and reads pages through v2); a DC
+    // context path is honored verbatim; trailing slashes are normalized.
     for (const { name, baseUrl } of [
       { name: "Cloud bare host appends /wiki", baseUrl: "https://test.atlassian.net" },
       { name: "DC context path is honored", baseUrl: "https://confluence.example.com/confluence" },
@@ -773,7 +985,7 @@ describe("ConfluenceClient", () => {
           ? "https://test.atlassian.net/wiki"
           : "https://confluence.example.com/confluence";
         const url = await captureRequestUrl(baseUrl, pageBody, (c) => c.getPage("123"));
-        expect(url).toContain(`${expectedBase}/rest/api/content/123`);
+        expect(url).toContain(isCloud ? `${expectedBase}/api/v2/pages/123` : `${expectedBase}/rest/api/content/123`);
         if (!isCloud) expect(url).not.toContain("/wiki/");
       });
     }
@@ -986,7 +1198,7 @@ describe("ConfluenceClient", () => {
   });
 
   describe("label operations", () => {
-    test("getLabels fetches labels for a page", async () => {
+    test("getLabels fetches labels for a page on Data Center", async () => {
       let capturedUrl = "";
 
       globalThis.fetch = mock((url: string) => {
@@ -1004,7 +1216,7 @@ describe("ConfluenceClient", () => {
         );
       }) as unknown as typeof fetch;
 
-      const client = new ConfluenceClient(mockProfile);
+      const client = new ConfluenceClient(dcProfile);
       const labels = await client.getLabels("123");
 
       expect(capturedUrl).toContain("/content/123/label");
@@ -1201,7 +1413,7 @@ describe("ConfluenceClient", () => {
   });
 
   describe("page history operations", () => {
-    test("getPageHistory fetches version history", async () => {
+    test("getPageHistory fetches version history on Data Center", async () => {
       let capturedUrl = "";
 
       globalThis.fetch = mock((url: string) => {
@@ -1229,7 +1441,7 @@ describe("ConfluenceClient", () => {
         );
       }) as unknown as typeof fetch;
 
-      const client = new ConfluenceClient(mockProfile);
+      const client = new ConfluenceClient(dcProfile);
       const history = await client.getPageHistory("123");
 
       expect(capturedUrl).toContain("/content/123/version");
@@ -1257,7 +1469,7 @@ describe("ConfluenceClient", () => {
       expect(capturedUrl).toContain("limit=5");
     });
 
-    test("getPageAtVersion fetches specific version", async () => {
+    test("getPageAtVersion fetches specific version on Data Center", async () => {
       let capturedUrl = "";
 
       globalThis.fetch = mock((url: string) => {
@@ -1278,7 +1490,7 @@ describe("ConfluenceClient", () => {
         );
       }) as unknown as typeof fetch;
 
-      const client = new ConfluenceClient(mockProfile);
+      const client = new ConfluenceClient(dcProfile);
       const page = await client.getPageAtVersion("123", 2);
 
       expect(capturedUrl).toContain("/content/123/version/2");
@@ -1288,7 +1500,7 @@ describe("ConfluenceClient", () => {
       expect(page.version).toBe(2);
     });
 
-    test("restorePageVersion creates new version with old content", async () => {
+    test("restorePageVersion creates new version with old content on Data Center", async () => {
       let capturedUrls: string[] = [];
       let capturedBody: any;
       let callCount = 0;
@@ -1348,7 +1560,7 @@ describe("ConfluenceClient", () => {
         );
       }) as unknown as typeof fetch;
 
-      const client = new ConfluenceClient(mockProfile);
+      const client = new ConfluenceClient(dcProfile);
       const result = await client.restorePageVersion("123", 2, "Restored to v2");
 
       expect(capturedUrls[0]).toContain("/version/2");
@@ -1358,7 +1570,7 @@ describe("ConfluenceClient", () => {
       expect(result.version).toBe(6);
     });
 
-    test("restorePageVersion uses default message when not provided", async () => {
+    test("restorePageVersion uses default message when not provided on Data Center", async () => {
       let capturedBody: any;
       let callCount = 0;
 
@@ -1413,7 +1625,7 @@ describe("ConfluenceClient", () => {
         );
       }) as unknown as typeof fetch;
 
-      const client = new ConfluenceClient(mockProfile);
+      const client = new ConfluenceClient(dcProfile);
       await client.restorePageVersion("123", 2);
 
       expect(capturedBody.version.message).toContain("Restored to version 2");
@@ -1421,7 +1633,7 @@ describe("ConfluenceClient", () => {
   });
 
   describe("editor version operations", () => {
-    test("getEditorVersion returns v2 for new editor", async () => {
+    test("getEditorVersion returns v2 for new editor on Data Center", async () => {
       globalThis.fetch = mock((url: string) => {
         return Promise.resolve(
           new Response(
@@ -1442,13 +1654,13 @@ describe("ConfluenceClient", () => {
         );
       }) as unknown as typeof fetch;
 
-      const client = new ConfluenceClient(mockProfile);
+      const client = new ConfluenceClient(dcProfile);
       const version = await client.getEditorVersion("123");
 
       expect(version).toBe("v2");
     });
 
-    test("getEditorVersion returns v1 for legacy editor", async () => {
+    test("getEditorVersion returns v1 for legacy editor on Data Center", async () => {
       globalThis.fetch = mock((url: string) => {
         return Promise.resolve(
           new Response(
@@ -1469,13 +1681,13 @@ describe("ConfluenceClient", () => {
         );
       }) as unknown as typeof fetch;
 
-      const client = new ConfluenceClient(mockProfile);
+      const client = new ConfluenceClient(dcProfile);
       const version = await client.getEditorVersion("123");
 
       expect(version).toBe("v1");
     });
 
-    test("getEditorVersion returns null when not set", async () => {
+    test("getEditorVersion returns null when not set on Data Center", async () => {
       globalThis.fetch = mock((url: string) => {
         return Promise.resolve(
           new Response(
@@ -1492,13 +1704,13 @@ describe("ConfluenceClient", () => {
         );
       }) as unknown as typeof fetch;
 
-      const client = new ConfluenceClient(mockProfile);
+      const client = new ConfluenceClient(dcProfile);
       const version = await client.getEditorVersion("123");
 
       expect(version).toBeNull();
     });
 
-    test("getEditorVersion expands metadata.properties.editor", async () => {
+    test("getEditorVersion expands metadata.properties.editor on Data Center", async () => {
       let capturedUrl = "";
 
       globalThis.fetch = mock((url: string) => {
@@ -1515,13 +1727,13 @@ describe("ConfluenceClient", () => {
         );
       }) as unknown as typeof fetch;
 
-      const client = new ConfluenceClient(mockProfile);
+      const client = new ConfluenceClient(dcProfile);
       await client.getEditorVersion("123");
 
       expect(capturedUrl).toContain("expand=metadata.properties.editor");
     });
 
-    test("setEditorVersion creates property when it does not exist", async () => {
+    test("setEditorVersion creates property when it does not exist on Data Center", async () => {
       let capturedMethod = "";
       let capturedUrl = "";
       let capturedBody: any;
@@ -1551,7 +1763,7 @@ describe("ConfluenceClient", () => {
         );
       }) as unknown as typeof fetch;
 
-      const client = new ConfluenceClient(mockProfile);
+      const client = new ConfluenceClient(dcProfile);
       await client.setEditorVersion("123", "v2");
 
       expect(callCount).toBe(2);
@@ -1560,7 +1772,7 @@ describe("ConfluenceClient", () => {
       expect(capturedBody.value).toBe("v2");
     });
 
-    test("setEditorVersion updates property when it exists", async () => {
+    test("setEditorVersion updates property when it exists on Data Center", async () => {
       let capturedMethod = "";
       let capturedBody: any;
       let callCount = 0;
@@ -1591,7 +1803,7 @@ describe("ConfluenceClient", () => {
         );
       }) as unknown as typeof fetch;
 
-      const client = new ConfluenceClient(mockProfile);
+      const client = new ConfluenceClient(dcProfile);
       await client.setEditorVersion("123", "v2");
 
       expect(callCount).toBe(2);
@@ -1603,7 +1815,7 @@ describe("ConfluenceClient", () => {
   });
 
   describe("getSpaceIcon (spec 005 logo pass)", () => {
-    test("expands icon and returns the path with dimensions", async () => {
+    test("expands icon and returns the path with dimensions on Data Center", async () => {
       let capturedUrl = "";
       globalThis.fetch = mock((url: string) => {
         capturedUrl = url;
@@ -1625,7 +1837,7 @@ describe("ConfluenceClient", () => {
         );
       }) as unknown as typeof fetch;
 
-      const client = new ConfluenceClient(mockProfile);
+      const client = new ConfluenceClient(dcProfile);
       const icon = await client.getSpaceIcon("DOCSY");
 
       expect(capturedUrl).toContain("/rest/api/space/DOCSY");
@@ -1638,14 +1850,14 @@ describe("ConfluenceClient", () => {
       });
     });
 
-    test("returns null when the space carries no icon", async () => {
+    test("returns null when the space carries no icon on Data Center", async () => {
       globalThis.fetch = mock(() =>
         Promise.resolve(
           new Response(JSON.stringify({ id: "1", key: "X", name: "X" }), { status: 200 })
         )
       ) as unknown as typeof fetch;
 
-      const client = new ConfluenceClient(mockProfile);
+      const client = new ConfluenceClient(dcProfile);
       expect(await client.getSpaceIcon("X")).toBeNull();
     });
   });
@@ -1843,7 +2055,7 @@ describe("ConfluenceClient", () => {
   });
 
   describe("findPagesByTitle — direct content endpoint (no search-index lag, spec 005 D1)", () => {
-    test("hits /content (NOT /content/search) with type=page + title + spaceKey", async () => {
+    test("hits /content (NOT /content/search) with type=page + title + spaceKey on Data Center", async () => {
       const urls: string[] = [];
       globalThis.fetch = mock((url: string) => {
         urls.push(url);
@@ -1858,7 +2070,7 @@ describe("ConfluenceClient", () => {
         );
       }) as unknown as typeof fetch;
 
-      const hits = await new ConfluenceClient(mockProfile).findPagesByTitle("Imprint", {
+      const hits = await new ConfluenceClient(dcProfile).findPagesByTitle("Imprint", {
         spaceKey: "DOCSY",
       });
       expect(hits).toEqual([{ id: "500", title: "Imprint", spaceKey: "DOCSY" }]);
@@ -1870,7 +2082,7 @@ describe("ConfluenceClient", () => {
       expect(urls[0]).toContain("spaceKey=DOCSY");
     });
 
-    test("follows _links.next to completion (title with multiple matches)", async () => {
+    test("follows _links.next to completion (title with multiple matches) on Data Center", async () => {
       let call = 0;
       globalThis.fetch = mock((url: string) => {
         call++;
@@ -1883,7 +2095,7 @@ describe("ConfluenceClient", () => {
         );
       }) as unknown as typeof fetch;
 
-      const hits = await new ConfluenceClient(mockProfile).findPagesByTitle("Dup");
+      const hits = await new ConfluenceClient(dcProfile).findPagesByTitle("Dup");
       expect(call).toBe(2);
       expect(hits.map((h) => h.id)).toEqual(["20", "10"]);
     });
@@ -1933,7 +2145,7 @@ describe("429 retry delay is bounded (spec 010 wave-1 review, B6)", () => {
       );
     }) as unknown as typeof fetch;
 
-    const client = new ConfluenceClient(mockProfile);
+    const client = new ConfluenceClient(dcProfile);
     await client.getPage("123");
 
     expect(callCount).toBe(2);
@@ -2019,7 +2231,8 @@ describe("ConfluenceClient session attachment redirects (spec 010 wave 2)", () =
           case "/wiki/download/attachments/1/final.png":
             return new Response(BYTES, { status: 200 });
           // A JSON endpoint bouncing to the media CDN must STILL be refused.
-          case "/wiki/rest/api/content/MEDIA-1":
+          case "/wiki/api/v2/pages/MEDIA-1":
+          case "/wiki/api/v2/pages/MEDIA-1/ancestors":
             return redirect(`${MEDIA_PREFIX}/file/abc/binary`);
           case "/wiki/login.action":
             return new Response("<html>login</html>", {
@@ -2168,7 +2381,8 @@ describe("ConfluenceClient session attachment redirects (spec 010 wave 2)", () =
     }
 
     expect((err as Error).message).toMatch(/authentication redirect to Atlassian login/);
-    expect(hits).toEqual(["site/wiki/rest/api/content/MEDIA-1"]);
+    expect(hits.length).toBeGreaterThan(0);
+    expect(hits.every((hit) => hit.startsWith("site/wiki/api/v2/pages/MEDIA-1"))).toBe(true);
   });
 
   test("regression: token auth still follows redirects itself, with no manual handling", async () => {
@@ -2180,5 +2394,354 @@ describe("ConfluenceClient session attachment redirects (spec 010 wave 2)", () =
     expect(inits).toHaveLength(1);
     expect(inits[0]!.init?.redirect).toBeUndefined();
     expect(inits[0]!.init?.credentials).toBeUndefined();
+  });
+});
+
+describe("Confluence Cloud REST v2 (v1 content and space endpoints answer 410 Gone)", () => {
+  const realFetch = globalThis.fetch;
+  let requests: RecordedRequest[];
+
+  beforeEach(() => {
+    requests = [];
+  });
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  const client = () => new ConfluenceClient(mockProfile);
+  const users = (url: URL) => {
+    const id = url.searchParams.get("accountId");
+    return id === "acc-1"
+      ? { accountId: "acc-1", displayName: "Alice", email: "alice@example.com" }
+      : Response.json({ message: "no user" }, { status: 404 });
+  };
+  const docsSpace = { id: "42", key: "DOCS", name: "Docs", type: "global", homepageId: "1", _links: { webui: "/spaces/DOCS" } };
+
+  test("the test fetch answers removed v1 endpoints with 410, as Cloud does", async () => {
+    globalThis.fetch = routedFetch({});
+    await expect(new ConfluenceClient(dcProfile).listSpaces()).rejects.toThrow(/404/);
+    await expect(
+      (async () => {
+        const response = await fetch("https://test.atlassian.net/wiki/rest/api/space?limit=1");
+        return response.status;
+      })(),
+    ).resolves.toBe(410);
+    expect(isRemovedOnCloud("GET", "/wiki/rest/api/content/search")).toBe(false);
+    expect(isRemovedOnCloud("PUT", "/wiki/rest/api/content/1/move/append/2")).toBe(false);
+    expect(isRemovedOnCloud("POST", "/wiki/rest/api/content/1/label")).toBe(false);
+    expect(isRemovedOnCloud("GET", "/wiki/rest/api/content/1/label")).toBe(true);
+    expect(isRemovedOnCloud("POST", "/wiki/rest/api/content")).toBe(true);
+  });
+
+  test("listSpaces reads /spaces, emulating start over the cursor and filtering by type", async () => {
+    globalThis.fetch = routedFetch({
+      "/spaces": (url: URL) =>
+        url.searchParams.get("cursor") === "c2"
+          ? { results: [{ id: "3", key: "C", name: "Gamma", type: "personal" }], _links: {} }
+          : {
+              results: [
+                { id: "1", key: "A", name: "Alpha", type: "personal" },
+                { id: "2", key: "B", name: "Beta", type: "personal" },
+              ],
+              _links: { next: "/wiki/api/v2/spaces?cursor=c2" },
+            },
+    }, requests);
+
+    const spaces = await client().listSpaces(2, { start: 1, type: "personal" });
+
+    expect(spaces.map((s) => s.key)).toEqual(["B", "C"]);
+    expect(spaces[0]).toMatchObject({ id: "2", name: "Beta", type: "personal" });
+    expect(requests.every((r) => r.url.pathname === "/wiki/api/v2/spaces")).toBe(true);
+    expect(requests[0]!.url.searchParams.get("type")).toBe("personal");
+    expect(requests[0]!.url.searchParams.get("limit")).toBe("3");
+  });
+
+  test("getPage filters v2 by status, so a trashed page stays not found", async () => {
+    const notFound = () => Response.json({ errors: [{ status: 404, title: "Not Found" }] }, { status: 404 });
+    globalThis.fetch = routedFetch({
+      "/pages/9": (url: URL) => {
+        const statuses = url.searchParams.getAll("status");
+        return statuses.length === 0 || statuses.includes("trashed")
+          ? { id: "9", status: "trashed", title: "Gone", spaceId: "42", version: { number: 1 } }
+          : notFound();
+      },
+      "/pages/9/ancestors": { results: [] },
+      "/blogposts/9": (url: URL) =>
+        url.searchParams.getAll("status").includes("archived")
+          ? Response.json({ errors: [{ status: 400, title: "Expected type is BlogPostStatus" }] }, { status: 400 })
+          : notFound(),
+    }, requests);
+
+    await expect(client().getPage("9")).rejects.toThrow(/404/);
+    const page = requests.find((r) => r.url.pathname === "/wiki/api/v2/pages/9")!;
+    expect(page.url.searchParams.getAll("status")).toEqual(["current", "archived"]);
+    expect(page.url.searchParams.get("body-format")).toBe("storage");
+    const post = requests.find((r) => r.url.pathname === "/wiki/api/v2/blogposts/9")!;
+    expect(post.url.searchParams.getAll("status")).toEqual(["current"]);
+  });
+
+  test("getSpace reads /spaces?keys= and reports a missing key as a 404", async () => {
+    globalThis.fetch = routedFetch({
+      "/spaces": (url: URL) => ({ results: url.searchParams.get("keys") === "DOCS" ? [docsSpace] : [] }),
+    }, requests);
+
+    expect(await client().getSpace("DOCS")).toMatchObject({ id: "42", key: "DOCS", name: "Docs", type: "global" });
+    expect(requests[0]!.url.searchParams.get("keys")).toBe("DOCS");
+    await expect(client().getSpace("NOPE")).rejects.toMatchObject({ status: 404 });
+  });
+
+  test("getSpaceIcon requests the icon and makes its path wiki-relative", async () => {
+    globalThis.fetch = routedFetch({
+      "/spaces": { results: [{ ...docsSpace, icon: { path: "/wiki/download/attachments/1/DOCS?version=1", apiDownloadLink: "/x" } }] },
+    }, requests);
+
+    expect(await client().getSpaceIcon("DOCS")).toEqual({ path: "/download/attachments/1/DOCS?version=1" });
+    expect(requests[0]!.url.searchParams.get("include-icon")).toBe("true");
+  });
+
+  test("getSpaceHomepageStorage reads the homepage body through /pages", async () => {
+    globalThis.fetch = routedFetch({
+      "/spaces": { results: [docsSpace] },
+      "/pages/1": { id: "1", title: "Home", body: { storage: { value: "<p>home</p>" } } },
+    }, requests);
+
+    expect(await client().getSpaceHomepageStorage("DOCS")).toBe("<p>home</p>");
+    expect(requests[1]!.url.searchParams.get("body-format")).toBe("storage");
+  });
+
+  test("findPagesByTitle reads /pages?title= in the space's id, following the cursor", async () => {
+    globalThis.fetch = routedFetch({
+      "/spaces": { results: [docsSpace] },
+      "/pages": (url: URL) =>
+        url.searchParams.get("cursor") === "n"
+          ? { results: [{ id: "10", title: "Dup", spaceId: "42" }], _links: {} }
+          : { results: [{ id: "20", title: "Dup", spaceId: "42" }], _links: { next: "/wiki/api/v2/pages?cursor=n" } },
+    }, requests);
+
+    const hits = await client().findPagesByTitle("Dup", { spaceKey: "DOCS" });
+
+    expect(hits).toEqual([
+      { id: "20", title: "Dup", spaceKey: "DOCS" },
+      { id: "10", title: "Dup", spaceKey: "DOCS" },
+    ]);
+    const pageReads = requests.filter((r) => r.url.pathname === "/wiki/api/v2/pages");
+    expect(pageReads[0]!.url.searchParams.get("title")).toBe("Dup");
+    expect(pageReads[0]!.url.searchParams.get("space-id")).toBe("42");
+  });
+
+  test("findPagesByTitle in an unknown space finds nothing", async () => {
+    globalThis.fetch = routedFetch({ "/spaces": { results: [] } });
+    expect(await client().findPagesByTitle("X", { spaceKey: "NOPE" })).toEqual([]);
+  });
+
+  test("getLabels reads /pages/{id}/labels", async () => {
+    globalThis.fetch = routedFetch({
+      "/pages/123/labels": { results: [{ id: "1", name: "architecture", prefix: "global" }, { id: 2, name: "api" }] },
+    }, requests);
+
+    expect(await client().getLabels("123")).toEqual([
+      { id: "1", name: "architecture", prefix: "global" },
+      { id: "2", name: "api", prefix: "global" },
+    ]);
+  });
+
+  test("getPageHistory reads /pages/{id}/versions newest first, with author names", async () => {
+    globalThis.fetch = routedFetch({
+      "/pages/123/versions": {
+        results: [
+          { number: 3, authorId: "acc-1", createdAt: "2024-01-15T10:00:00Z", message: "Updated", minorEdit: true },
+          { number: 2, authorId: "acc-gone", createdAt: "2024-01-14T10:00:00Z", message: "" },
+        ],
+      },
+      "/wiki/rest/api/user": users,
+    }, requests);
+
+    const history = await client().getPageHistory("123", { limit: 5 });
+
+    expect(history.latest).toBe(3);
+    expect(history.versions[0]).toEqual({
+      number: 3,
+      by: { accountId: "acc-1", displayName: "Alice", email: "alice@example.com" },
+      when: "2024-01-15T10:00:00Z",
+      message: "Updated",
+      minorEdit: true,
+    });
+    expect(history.versions[1]!.by.displayName).toBe("Unknown");
+    const read = requests.find((r) => r.url.pathname.endsWith("/versions"))!;
+    expect(read.url.searchParams.get("limit")).toBe("5");
+    expect(read.url.searchParams.get("sort")).toBe("-modified-date");
+  });
+
+  test("getPageAtVersion reads /pages/{id}?version= with the storage body and ancestors", async () => {
+    globalThis.fetch = routedFetch({
+      "/pages/123": { id: "123", title: "Old", spaceId: "42", parentId: "9", version: { number: 2 }, body: { storage: { value: "<p>old</p>" } } },
+      "/pages/123/ancestors": { results: [{ id: "9", type: "page" }] },
+      "/pages": { results: [{ id: "9", title: "Parent" }] },
+      "/spaces/42": docsSpace,
+    }, requests);
+
+    const page = await client().getPageAtVersion("123", 2);
+
+    expect(page).toMatchObject({ id: "123", title: "Old", version: 2, storage: "<p>old</p>", spaceKey: "DOCS", parentId: "9" });
+    expect(page.ancestors).toEqual([{ id: "9", title: "Parent" }]);
+    const read = requests.find((r) => r.url.pathname === "/wiki/api/v2/pages/123")!;
+    expect(read.url.searchParams.get("version")).toBe("2");
+    expect(read.url.searchParams.get("body-format")).toBe("storage");
+  });
+
+  test("getPageAtVersion rejects a response for a different version", async () => {
+    globalThis.fetch = routedFetch({
+      "/pages/123": { id: "123", title: "Now", version: { number: 5 }, body: { storage: { value: "" } } },
+      "/pages/123/ancestors": { results: [] },
+    });
+    await expect(client().getPageAtVersion("123", 2)).rejects.toMatchObject({ kind: "page-version-mismatch" });
+  });
+
+  test("restorePageVersion PUTs the old body to /pages/{id} as the next version", async () => {
+    globalThis.fetch = routedFetch({
+      "GET /pages/123": (url: URL) =>
+        url.searchParams.get("version") === "2"
+          ? { id: "123", title: "Old", version: { number: 2 }, body: { storage: { value: "<p>old</p>" } } }
+          : { id: "123", title: "Current", version: { number: 5 }, body: { storage: { value: "<p>now</p>" } } },
+      "/pages/123/ancestors": { results: [] },
+      "PUT /pages/123": (_url: URL, body: any) => ({ id: "123", title: body.title, version: { number: body.version.number } }),
+    }, requests);
+
+    const result = await client().restorePageVersion("123", 2);
+
+    const put = requests.find((r) => r.method === "PUT")!;
+    expect(put.body).toEqual({
+      id: "123",
+      status: "current",
+      title: "Current",
+      version: { number: 6, message: "Restored to version 2" },
+      body: { representation: "storage", value: "<p>old</p>" },
+    });
+    expect(result.version).toBe(6);
+  });
+
+  test("getEditorVersion reads the editor property through /pages/{id}/properties", async () => {
+    globalThis.fetch = routedFetch({
+      "/pages/123/properties": (url: URL) => ({
+        results: url.searchParams.get("key") === "editor" ? [{ id: "7", key: "editor", value: "v2", version: { number: 1 } }] : [],
+      }),
+    });
+    expect(await client().getEditorVersion("123")).toBe("v2");
+
+    globalThis.fetch = routedFetch({ "/pages/123/properties": { results: [] } });
+    expect(await client().getEditorVersion("123")).toBeNull();
+  });
+
+  test("setEditorVersion creates the property when absent and bumps its version when present", async () => {
+    globalThis.fetch = routedFetch({
+      "GET /pages/123/properties": { results: [] },
+      "POST /pages/123/properties": (_url: URL, body: any) => ({ id: "7", ...body, version: { number: 1 } }),
+    }, requests);
+    await client().setEditorVersion("123", "v2");
+    expect(requests.at(-1)).toMatchObject({ method: "POST", body: { key: "editor", value: "v2" } });
+
+    requests = [];
+    globalThis.fetch = routedFetch({
+      "GET /pages/123/properties": { results: [{ id: "7", key: "editor", value: "v1", version: { number: 3 } }] },
+      "PUT /pages/123/properties/7": (_url: URL, body: any) => body,
+    }, requests);
+    await client().setEditorVersion("123", "v2");
+    expect(requests.at(-1)).toMatchObject({
+      method: "PUT",
+      body: { key: "editor", value: "v2", version: { number: 4 } },
+    });
+  });
+
+  test("deletePage deletes the page, or the blog post with that id", async () => {
+    globalThis.fetch = routedFetch({ "DELETE /pages/5": new Response(null, { status: 204 }) }, requests);
+    await client().deletePage("5");
+    expect(requests.map((r) => `${r.method} ${r.url.pathname}`)).toEqual(["DELETE /wiki/api/v2/pages/5"]);
+
+    requests = [];
+    globalThis.fetch = routedFetch({ "DELETE /blogposts/6": new Response(null, { status: 204 }) }, requests);
+    await client().deletePage("6");
+    expect(requests.map((r) => `${r.method} ${r.url.pathname}`)).toEqual([
+      "DELETE /wiki/api/v2/pages/6",
+      "DELETE /wiki/api/v2/blogposts/6",
+    ]);
+  });
+
+  test("movePage uses the v1 move endpoint, which Cloud keeps", async () => {
+    globalThis.fetch = routedFetch({
+      "PUT /wiki/rest/api/content/5/move/append/9": { pageId: "5" },
+      "/pages/5": { id: "5", title: "Moved", parentId: "9", version: { number: 4 } },
+      "/pages/5/ancestors": { results: [{ id: "9", type: "page" }] },
+      "/pages": { results: [{ id: "9", title: "New parent" }] },
+    }, requests);
+
+    const page = await client().movePage("5", "9");
+
+    expect(page).toMatchObject({ id: "5", parentId: "9", ancestors: [{ id: "9", title: "New parent" }] });
+    expect(requests[0]).toMatchObject({ method: "PUT" });
+    expect(requests[0]!.url.pathname).toBe("/wiki/rest/api/content/5/move/append/9");
+  });
+
+  test("getAncestors titles folders from /folders and keeps the order root first", async () => {
+    globalThis.fetch = routedFetch({
+      "/pages/5/ancestors": { results: [{ id: "1", type: "page" }, { id: "2", type: "folder" }, { id: "3", type: "page" }] },
+      "/pages": { results: [{ id: "3", title: "Parent" }, { id: "1", title: "Home" }] },
+      "/folders/2": { id: "2", title: "Folder" },
+    });
+
+    expect(await client().getAncestors("5")).toEqual([
+      { id: "1", title: "Home" },
+      { id: "2", title: "Folder" },
+      { id: "3", title: "Parent" },
+    ]);
+  });
+
+  test("getChildrenWithPosition lists direct child pages by position with versions", async () => {
+    globalThis.fetch = routedFetch({
+      "/pages/1/direct-children": {
+        results: [
+          { id: "12", title: "Second", type: "page", childPosition: 20 },
+          { id: "f", title: "A folder", type: "folder", childPosition: 5 },
+          { id: "11", title: "First", type: "page", childPosition: 10 },
+        ],
+      },
+      "/pages/1": { id: "1", title: "Home", spaceId: "42", version: { number: 1 } },
+      "/pages/1/ancestors": { results: [] },
+      "/spaces/42": docsSpace,
+      "/pages": { results: [{ id: "11", title: "First", version: { number: 3 } }, { id: "12", title: "Second", version: { number: 7 } }] },
+    });
+
+    const children = await client().getChildrenWithPosition("1");
+
+    expect(children.map((c) => [c.id, c.position, c.version])).toEqual([["11", 10, 3], ["12", 20, 7]]);
+    expect(children[0]).toMatchObject({ parentId: "1", spaceKey: "DOCS", ancestors: [{ id: "1", title: "Home" }] });
+  });
+
+  test("listAttachments, getAttachment and deleteAttachment use /attachments", async () => {
+    const attachment = {
+      id: "att9", title: "a.png", mediaType: "image/png", fileSize: 12, comment: "c", pageId: "123",
+      version: { number: 2, createdAt: "2024-01-01T00:00:00Z" },
+      downloadLink: "/download/attachments/123/a.png?version=2", webuiLink: "/pages/viewpageattachments.action?pageId=123",
+    };
+    globalThis.fetch = routedFetch({
+      "/pages/123/attachments": { results: [attachment] },
+      "GET /attachments/att9": attachment,
+      "DELETE /attachments/att9": new Response(null, { status: 204 }),
+    }, requests);
+
+    const [listed] = await client().listAttachments("123");
+    expect(listed).toMatchObject({
+      id: "att9", filename: "a.png", mediaType: "image/png", fileSize: 12, version: 2, pageId: "123",
+      downloadUrl: "/download/attachments/123/a.png?version=2", comment: "c",
+    });
+    expect(await client().getAttachment("att9")).toMatchObject({ id: "att9", pageId: "123" });
+    await client().deleteAttachment("att9");
+    expect(requests.at(-1)!.method).toBe("DELETE");
+  });
+
+  test("getFolderVersion reads /folders/{id} and updateFolder explains Cloud cannot rename", async () => {
+    globalThis.fetch = routedFetch({ "/folders/77": { id: "77", title: "F", version: { number: 4 } } });
+    expect(await client().getFolderVersion("77")).toBe(4);
+    await expect(client().updateFolder("77", "New")).rejects.toThrow(/cannot rename folders/);
   });
 });

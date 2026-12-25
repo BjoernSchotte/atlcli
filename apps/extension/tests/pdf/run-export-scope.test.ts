@@ -404,7 +404,7 @@ describe("macro resolution is per SOURCE page (Architecture point 6)", () => {
   const MACRO_STORAGE = `<ac:structured-macro ac:name="fancy-app" ac:macro-id="m1"/>`;
 
   function exportViewResponse(url: string): Response {
-    const id = url.includes("/content/3") ? "3" : url.includes("/content/2") ? "2" : "1";
+    const id = url.includes("/pages/3") ? "3" : url.includes("/pages/2") ? "2" : "1";
     return new Response(
       JSON.stringify({
         id,
@@ -427,10 +427,10 @@ describe("macro resolution is per SOURCE page (Architecture point 6)", () => {
       { source: fakeTreeSource(fixture), realMacros: true }
     );
 
-    const exportViewCalls = urls.filter((url) => url.includes("/rest/api/content/"));
+    const exportViewCalls = urls.filter((url) => new URL(url).searchParams.get("body-format") === "export_view");
     expect(exportViewCalls.length).toBeGreaterThan(0);
-    expect(exportViewCalls.some((url) => url.includes("/rest/api/content/3?"))).toBe(true);
-    expect(exportViewCalls.some((url) => url.includes("/rest/api/content/1?"))).toBe(false);
+    expect(exportViewCalls.some((url) => url.includes("/api/v2/pages/3?"))).toBe(true);
+    expect(exportViewCalls.some((url) => url.includes("/api/v2/pages/1?"))).toBe(false);
   });
 
   it("the rendered body is the CHILD page's, and it reaches the compiler", async () => {

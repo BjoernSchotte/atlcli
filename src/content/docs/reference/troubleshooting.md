@@ -149,6 +149,20 @@ Error: Page not found (404)
 1. Re-pull directory: `atlcli wiki docs pull`
 2. Remove stale local file
 
+### Deprecated Endpoint Removed (410)
+
+```
+Error: Confluence API error (410): ... GoneException: This deprecated endpoint has been removed.
+```
+
+**Cause:** Confluence Cloud is removing the v1 REST endpoints for reading and
+writing pages, blog posts and spaces, site by site. atlcli versions before the
+fix call them for commands such as `wiki space list` and `wiki page create`.
+
+**Solution:** Update atlcli (`atlcli update`). Current versions use the v2 REST
+API for these calls on Cloud; Data Center keeps the v1 API, which it still
+serves.
+
 ## Export Jobs
 
 ### An extension export stopped after Chrome quit

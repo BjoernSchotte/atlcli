@@ -3957,9 +3957,6 @@ describe("research CLI one-shot contract", () => {
               : [],
         });
       }
-      if (url.pathname === "/wiki/rest/api/space/PRIVATE") {
-        return new Response("Forbidden", { status: 403 });
-      }
       return new Response("Not found", { status: 404 });
     }) as typeof fetch;
 
@@ -4327,7 +4324,7 @@ describe("research CLI one-shot contract", () => {
       ).toHaveLength(1);
       expect(
         requests.filter((url) => url.includes("/wiki/api/v2/spaces")),
-      ).toHaveLength(16);
+      ).toHaveLength(17);
       expect(requests.filter((url) => url.includes("keys=KB"))).toHaveLength(2);
       expect(
         requests.filter((url) => url.includes("keys=LEGACY")),
@@ -4336,7 +4333,7 @@ describe("research CLI one-shot contract", () => {
         requests.filter((url) => url.includes("keys=Documentation")),
       ).toHaveLength(2);
       expect(
-        requests.filter((url) => url.includes("/wiki/rest/api/space/PRIVATE")),
+        requests.filter((url) => url.includes("keys=PRIVATE")),
       ).toHaveLength(1);
       expect(requestsAfterForeignLink).toBe(requestsBeforeForeignLink);
       expect(requestsAfterUnanchoredMention).toBe(

@@ -842,6 +842,7 @@ export declare class ConfluenceClient {
     private useSession;
     private maxRetries;
     private mentionNameCache;
+    private spaceKeyCache;
     private baseDelayMs;
     private tlsOptions;
     private guardTransport;
@@ -867,6 +868,13 @@ export declare class ConfluenceClient {
         displayName: string;
         email?: string;
     }>;
+    private getContentV2;
+    private spaceKeyFor;
+    private rememberSpace;
+    private getAncestorsV2;
+    private getAncestorsOrNoneV2;
+    private parsePageV2;
+    private readPageV2;
     getPage(id: string, options?: {
         signal?: AbortSignal;
     }): Promise<ConfluencePage & {
@@ -895,6 +903,8 @@ export declare class ConfluenceClient {
     getPageDetails(id: string, options?: {
         signal?: AbortSignal;
     }): Promise<ConfluencePageDetails>;
+    private getPageDetailsV2;
+    private usersById;
     getExportPageDetails(id: string, options?: {
         signal?: AbortSignal;
     }): Promise<ConfluenceExportPageDetails>;
@@ -955,6 +965,7 @@ export declare class ConfluenceClient {
         type?: "page" | "blogpost";
         status?: "current" | "draft";
     }): Promise<ConfluencePage>;
+    private createContentV2;
     setContentRestrictions(pageId: string, restrictions: {
         read?: {
             accountIds?: string[];
@@ -1077,6 +1088,8 @@ export declare class ConfluenceClient {
         keys?: readonly string[];
         signal?: AbortSignal;
     }): Promise<ConfluenceSpacePageV2>;
+    private parseSpaceV2;
+    private getSpaceV2;
     getJson(path: string, options?: {
         query?: Record<string, string | number>;
         signal?: AbortSignal;
@@ -1157,6 +1170,7 @@ export declare class ConfluenceClient {
     private pageAttachmentWriter;
     private requestBinary;
     private parseAttachmentResponse;
+    private parseAttachmentV2;
     private detectMimeType;
     registerWebhook(params: {
         name: string;
@@ -1177,11 +1191,13 @@ export declare class ConfluenceClient {
     getPageHistory(pageId: string, options?: {
         limit?: number;
     }): Promise<PageHistory>;
+    private parseVersionsV2;
     getPageAtVersion(pageId: string, version: number, options?: {
         signal?: AbortSignal;
     }): Promise<ConfluencePage & {
         storage: string;
     }>;
+    private getPageAtVersionV2;
     getPageDiffSource(pageId: string, version: number, options?: {
         signal?: AbortSignal;
     }): Promise<PageDiffSourceV1>;
@@ -4416,6 +4432,7 @@ export declare class ConfluenceClient {
     private useSession;
     private maxRetries;
     private mentionNameCache;
+    private spaceKeyCache;
     private baseDelayMs;
     private tlsOptions;
     private guardTransport;
@@ -4441,6 +4458,13 @@ export declare class ConfluenceClient {
         displayName: string;
         email?: string;
     }>;
+    private getContentV2;
+    private spaceKeyFor;
+    private rememberSpace;
+    private getAncestorsV2;
+    private getAncestorsOrNoneV2;
+    private parsePageV2;
+    private readPageV2;
     getPage(id: string, options?: {
         signal?: AbortSignal;
     }): Promise<ConfluencePage & {
@@ -4469,6 +4493,8 @@ export declare class ConfluenceClient {
     getPageDetails(id: string, options?: {
         signal?: AbortSignal;
     }): Promise<ConfluencePageDetails>;
+    private getPageDetailsV2;
+    private usersById;
     getExportPageDetails(id: string, options?: {
         signal?: AbortSignal;
     }): Promise<ConfluenceExportPageDetails>;
@@ -4529,6 +4555,7 @@ export declare class ConfluenceClient {
         type?: "page" | "blogpost";
         status?: "current" | "draft";
     }): Promise<ConfluencePage>;
+    private createContentV2;
     setContentRestrictions(pageId: string, restrictions: {
         read?: {
             accountIds?: string[];
@@ -4651,6 +4678,8 @@ export declare class ConfluenceClient {
         keys?: readonly string[];
         signal?: AbortSignal;
     }): Promise<ConfluenceSpacePageV2>;
+    private parseSpaceV2;
+    private getSpaceV2;
     getJson(path: string, options?: {
         query?: Record<string, string | number>;
         signal?: AbortSignal;
@@ -4731,6 +4760,7 @@ export declare class ConfluenceClient {
     private pageAttachmentWriter;
     private requestBinary;
     private parseAttachmentResponse;
+    private parseAttachmentV2;
     private detectMimeType;
     registerWebhook(params: {
         name: string;
@@ -4751,11 +4781,13 @@ export declare class ConfluenceClient {
     getPageHistory(pageId: string, options?: {
         limit?: number;
     }): Promise<PageHistory>;
+    private parseVersionsV2;
     getPageAtVersion(pageId: string, version: number, options?: {
         signal?: AbortSignal;
     }): Promise<ConfluencePage & {
         storage: string;
     }>;
+    private getPageAtVersionV2;
     getPageDiffSource(pageId: string, version: number, options?: {
         signal?: AbortSignal;
     }): Promise<PageDiffSourceV1>;
@@ -7990,6 +8022,7 @@ export declare class ConfluenceClient {
     private useSession;
     private maxRetries;
     private mentionNameCache;
+    private spaceKeyCache;
     private baseDelayMs;
     private tlsOptions;
     private guardTransport;
@@ -8015,6 +8048,13 @@ export declare class ConfluenceClient {
         displayName: string;
         email?: string;
     }>;
+    private getContentV2;
+    private spaceKeyFor;
+    private rememberSpace;
+    private getAncestorsV2;
+    private getAncestorsOrNoneV2;
+    private parsePageV2;
+    private readPageV2;
     getPage(id: string, options?: {
         signal?: AbortSignal;
     }): Promise<ConfluencePage & {
@@ -8043,6 +8083,8 @@ export declare class ConfluenceClient {
     getPageDetails(id: string, options?: {
         signal?: AbortSignal;
     }): Promise<ConfluencePageDetails>;
+    private getPageDetailsV2;
+    private usersById;
     getExportPageDetails(id: string, options?: {
         signal?: AbortSignal;
     }): Promise<ConfluenceExportPageDetails>;
@@ -8103,6 +8145,7 @@ export declare class ConfluenceClient {
         type?: "page" | "blogpost";
         status?: "current" | "draft";
     }): Promise<ConfluencePage>;
+    private createContentV2;
     setContentRestrictions(pageId: string, restrictions: {
         read?: {
             accountIds?: string[];
@@ -8225,6 +8268,8 @@ export declare class ConfluenceClient {
         keys?: readonly string[];
         signal?: AbortSignal;
     }): Promise<ConfluenceSpacePageV2>;
+    private parseSpaceV2;
+    private getSpaceV2;
     getJson(path: string, options?: {
         query?: Record<string, string | number>;
         signal?: AbortSignal;
@@ -8305,6 +8350,7 @@ export declare class ConfluenceClient {
     private pageAttachmentWriter;
     private requestBinary;
     private parseAttachmentResponse;
+    private parseAttachmentV2;
     private detectMimeType;
     registerWebhook(params: {
         name: string;
@@ -8325,11 +8371,13 @@ export declare class ConfluenceClient {
     getPageHistory(pageId: string, options?: {
         limit?: number;
     }): Promise<PageHistory>;
+    private parseVersionsV2;
     getPageAtVersion(pageId: string, version: number, options?: {
         signal?: AbortSignal;
     }): Promise<ConfluencePage & {
         storage: string;
     }>;
+    private getPageAtVersionV2;
     getPageDiffSource(pageId: string, version: number, options?: {
         signal?: AbortSignal;
     }): Promise<PageDiffSourceV1>;
@@ -11257,6 +11305,7 @@ export declare class ConfluenceClient {
     private useSession;
     private maxRetries;
     private mentionNameCache;
+    private spaceKeyCache;
     private baseDelayMs;
     private tlsOptions;
     private guardTransport;
@@ -11282,6 +11331,13 @@ export declare class ConfluenceClient {
         displayName: string;
         email?: string;
     }>;
+    private getContentV2;
+    private spaceKeyFor;
+    private rememberSpace;
+    private getAncestorsV2;
+    private getAncestorsOrNoneV2;
+    private parsePageV2;
+    private readPageV2;
     getPage(id: string, options?: {
         signal?: AbortSignal;
     }): Promise<ConfluencePage & {
@@ -11310,6 +11366,8 @@ export declare class ConfluenceClient {
     getPageDetails(id: string, options?: {
         signal?: AbortSignal;
     }): Promise<ConfluencePageDetails>;
+    private getPageDetailsV2;
+    private usersById;
     getExportPageDetails(id: string, options?: {
         signal?: AbortSignal;
     }): Promise<ConfluenceExportPageDetails>;
@@ -11370,6 +11428,7 @@ export declare class ConfluenceClient {
         type?: "page" | "blogpost";
         status?: "current" | "draft";
     }): Promise<ConfluencePage>;
+    private createContentV2;
     setContentRestrictions(pageId: string, restrictions: {
         read?: {
             accountIds?: string[];
@@ -11492,6 +11551,8 @@ export declare class ConfluenceClient {
         keys?: readonly string[];
         signal?: AbortSignal;
     }): Promise<ConfluenceSpacePageV2>;
+    private parseSpaceV2;
+    private getSpaceV2;
     getJson(path: string, options?: {
         query?: Record<string, string | number>;
         signal?: AbortSignal;
@@ -11572,6 +11633,7 @@ export declare class ConfluenceClient {
     private pageAttachmentWriter;
     private requestBinary;
     private parseAttachmentResponse;
+    private parseAttachmentV2;
     private detectMimeType;
     registerWebhook(params: {
         name: string;
@@ -11592,11 +11654,13 @@ export declare class ConfluenceClient {
     getPageHistory(pageId: string, options?: {
         limit?: number;
     }): Promise<PageHistory>;
+    private parseVersionsV2;
     getPageAtVersion(pageId: string, version: number, options?: {
         signal?: AbortSignal;
     }): Promise<ConfluencePage & {
         storage: string;
     }>;
+    private getPageAtVersionV2;
     getPageDiffSource(pageId: string, version: number, options?: {
         signal?: AbortSignal;
     }): Promise<PageDiffSourceV1>;
@@ -15101,6 +15165,7 @@ export declare class ConfluenceClient {
     private useSession;
     private maxRetries;
     private mentionNameCache;
+    private spaceKeyCache;
     private baseDelayMs;
     private tlsOptions;
     private guardTransport;
@@ -15126,6 +15191,13 @@ export declare class ConfluenceClient {
         displayName: string;
         email?: string;
     }>;
+    private getContentV2;
+    private spaceKeyFor;
+    private rememberSpace;
+    private getAncestorsV2;
+    private getAncestorsOrNoneV2;
+    private parsePageV2;
+    private readPageV2;
     getPage(id: string, options?: {
         signal?: AbortSignal;
     }): Promise<ConfluencePage & {
@@ -15154,6 +15226,8 @@ export declare class ConfluenceClient {
     getPageDetails(id: string, options?: {
         signal?: AbortSignal;
     }): Promise<ConfluencePageDetails>;
+    private getPageDetailsV2;
+    private usersById;
     getExportPageDetails(id: string, options?: {
         signal?: AbortSignal;
     }): Promise<ConfluenceExportPageDetails>;
@@ -15214,6 +15288,7 @@ export declare class ConfluenceClient {
         type?: "page" | "blogpost";
         status?: "current" | "draft";
     }): Promise<ConfluencePage>;
+    private createContentV2;
     setContentRestrictions(pageId: string, restrictions: {
         read?: {
             accountIds?: string[];
@@ -15336,6 +15411,8 @@ export declare class ConfluenceClient {
         keys?: readonly string[];
         signal?: AbortSignal;
     }): Promise<ConfluenceSpacePageV2>;
+    private parseSpaceV2;
+    private getSpaceV2;
     getJson(path: string, options?: {
         query?: Record<string, string | number>;
         signal?: AbortSignal;
@@ -15416,6 +15493,7 @@ export declare class ConfluenceClient {
     private pageAttachmentWriter;
     private requestBinary;
     private parseAttachmentResponse;
+    private parseAttachmentV2;
     private detectMimeType;
     registerWebhook(params: {
         name: string;
@@ -15436,11 +15514,13 @@ export declare class ConfluenceClient {
     getPageHistory(pageId: string, options?: {
         limit?: number;
     }): Promise<PageHistory>;
+    private parseVersionsV2;
     getPageAtVersion(pageId: string, version: number, options?: {
         signal?: AbortSignal;
     }): Promise<ConfluencePage & {
         storage: string;
     }>;
+    private getPageAtVersionV2;
     getPageDiffSource(pageId: string, version: number, options?: {
         signal?: AbortSignal;
     }): Promise<PageDiffSourceV1>;
@@ -17855,6 +17935,7 @@ export declare class ConfluenceClient {
     private useSession;
     private maxRetries;
     private mentionNameCache;
+    private spaceKeyCache;
     private baseDelayMs;
     private tlsOptions;
     private guardTransport;
@@ -17880,6 +17961,13 @@ export declare class ConfluenceClient {
         displayName: string;
         email?: string;
     }>;
+    private getContentV2;
+    private spaceKeyFor;
+    private rememberSpace;
+    private getAncestorsV2;
+    private getAncestorsOrNoneV2;
+    private parsePageV2;
+    private readPageV2;
     getPage(id: string, options?: {
         signal?: AbortSignal;
     }): Promise<ConfluencePage & {
@@ -17908,6 +17996,8 @@ export declare class ConfluenceClient {
     getPageDetails(id: string, options?: {
         signal?: AbortSignal;
     }): Promise<ConfluencePageDetails>;
+    private getPageDetailsV2;
+    private usersById;
     getExportPageDetails(id: string, options?: {
         signal?: AbortSignal;
     }): Promise<ConfluenceExportPageDetails>;
@@ -17968,6 +18058,7 @@ export declare class ConfluenceClient {
         type?: "page" | "blogpost";
         status?: "current" | "draft";
     }): Promise<ConfluencePage>;
+    private createContentV2;
     setContentRestrictions(pageId: string, restrictions: {
         read?: {
             accountIds?: string[];
@@ -18090,6 +18181,8 @@ export declare class ConfluenceClient {
         keys?: readonly string[];
         signal?: AbortSignal;
     }): Promise<ConfluenceSpacePageV2>;
+    private parseSpaceV2;
+    private getSpaceV2;
     getJson(path: string, options?: {
         query?: Record<string, string | number>;
         signal?: AbortSignal;
@@ -18170,6 +18263,7 @@ export declare class ConfluenceClient {
     private pageAttachmentWriter;
     private requestBinary;
     private parseAttachmentResponse;
+    private parseAttachmentV2;
     private detectMimeType;
     registerWebhook(params: {
         name: string;
@@ -18190,11 +18284,13 @@ export declare class ConfluenceClient {
     getPageHistory(pageId: string, options?: {
         limit?: number;
     }): Promise<PageHistory>;
+    private parseVersionsV2;
     getPageAtVersion(pageId: string, version: number, options?: {
         signal?: AbortSignal;
     }): Promise<ConfluencePage & {
         storage: string;
     }>;
+    private getPageAtVersionV2;
     getPageDiffSource(pageId: string, version: number, options?: {
         signal?: AbortSignal;
     }): Promise<PageDiffSourceV1>;

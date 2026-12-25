@@ -23,10 +23,15 @@ test("archivePage posts to /content/archive, never PUTs the page", async () => {
     const method = init?.method ?? "GET";
     calls.push({ method, path: url.pathname, ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}) });
     if (method === "POST") return new Response(JSON.stringify({ id: "task-1" }), { status: 202, headers: { "content-type": "application/json" } });
-    return new Response(
-      JSON.stringify({ id: "42", title: "Old page", version: { number: 3 }, space: { key: "TEST" }, ancestors: [], body: { storage: { value: "" } } }),
-      { status: 200, headers: { "content-type": "application/json" } },
-    );
+    const v2: Record<string, unknown> = {
+      "/wiki/api/v2/pages/42": { id: "42", title: "Old page", spaceId: "7", version: { number: 3 }, body: { storage: { value: "" } } },
+      "/wiki/api/v2/pages/42/ancestors": { results: [] },
+      "/wiki/api/v2/spaces/7": { id: "7", key: "TEST", name: "Test" },
+    };
+    const body = v2[url.pathname];
+    return body
+      ? Response.json(body)
+      : new Response(JSON.stringify({ message: "unexpected" }), { status: 404, headers: { "content-type": "application/json" } });
   }) as typeof fetch;
 
   const page = await new ConfluenceClient(profile).archivePage("42");

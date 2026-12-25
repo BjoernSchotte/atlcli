@@ -136,16 +136,24 @@ describe("REST research provider authentication boundary", () => {
           _links: {},
         }), { status: 200, headers: { "content-type": "application/json" } }));
       }
-      if (url.includes("/wiki/rest/api/content/1001")) {
-        return Promise.resolve(new Response(JSON.stringify({
+      const json = (body: unknown) =>
+        Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
+      const { pathname, searchParams } = new URL(url);
+      if (pathname === "/wiki/api/v2/pages/1001/ancestors") return json({ results: [{ id: "1000", type: "page" }] });
+      if (pathname === "/wiki/api/v2/pages" && searchParams.get("id") === "1000") {
+        return json({ results: [{ id: "1000", title: "Parent" }] });
+      }
+      if (pathname === "/wiki/api/v2/spaces/5") return json({ id: "5", key: "KB", name: "Knowledge" });
+      if (pathname === "/wiki/api/v2/pages/1001") {
+        return json({
           id: "1001",
           title: "Bounded page",
+          spaceId: "5",
+          parentId: "1000",
           body: { storage: { value: "<p>Page body.</p>" } },
           version: { number: 1 },
-          space: { key: "KB" },
-          ancestors: [{ id: "1000", title: "Parent" }],
-          metadata: { labels: { results: [{ name: "release" }] } },
-        }), { status: 200, headers: { "content-type": "application/json" } }));
+          labels: { results: [{ name: "release" }] },
+        });
       }
       return Promise.resolve(new Response("Not found", { status: 404 }));
     }) as unknown as typeof fetch;
@@ -198,7 +206,8 @@ describe("REST research provider authentication boundary", () => {
     expect(calls.find((url) => url.includes("/rest/api/3/issue/DEMO-1"))).toContain("issuelinks");
     expect(calls.find((url) => url.includes("/rest/api/3/issue/DEMO-1"))).toContain("comment");
     expect(calls).toContainEqual(expect.stringContaining("/rest/api/3/issue/DEMO-1/remotelink"));
-    expect(calls.find((url) => url.includes("/wiki/rest/api/content/1001"))).toContain("ancestors");
+    expect(calls).toContainEqual(expect.stringContaining("/wiki/api/v2/pages/1001/ancestors"));
+    expect(calls.find((url) => new URL(url).pathname === "/wiki/api/v2/pages/1001")).toContain("include-labels=true");
     expect(calls).toContainEqual(expect.stringContaining("/api/v2/pages/1001/inline-comments"));
   });
 });

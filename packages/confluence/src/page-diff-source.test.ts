@@ -74,6 +74,41 @@ function historicalAdf(
   }), { status: 200, headers: { "content-type": "application/json" } });
 }
 
+/** An exact-version Storage read as Cloud REST v2 answers it. */
+function historicalStorageV2(
+  version: number,
+  value = `<p>Storage ${version}</p>`,
+  id = "123",
+): Response {
+  return Response.json({
+    id,
+    title: "Synthetic page",
+    version: { number: version },
+    body: { storage: { representation: "storage", value } },
+  });
+}
+
+/**
+ * Cloud reads both exact-version bodies from v2 `/pages/{id}`, told apart by
+ * `body-format`; the Storage read also lists the page's ancestors.
+ */
+function routeCloudVersionReads(
+  answer: {
+    adf: (url: URL) => Response | Promise<Response>;
+    storage: (url: URL) => Response | Promise<Response>;
+  },
+  calls: string[] = [],
+): void {
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = new URL(String(input));
+    calls.push(url.href);
+    if (url.pathname.endsWith("/ancestors")) return Response.json({ results: [] });
+    return url.searchParams.get("body-format") === "storage" ? answer.storage(url) : answer.adf(url);
+  }) as typeof fetch;
+}
+
+const requestedVersion = (url: URL): number => Number(url.searchParams.get("version"));
+
 afterEach(() => {
   globalThis.fetch = originalFetch;
   Logger.setSink(originalSink);
@@ -81,17 +116,12 @@ afterEach(() => {
 });
 
 describe("version-bound page diff acquisition", () => {
-  test("requests exact Cloud ADF and v1 Storage versions", async () => {
+  test("requests exact Cloud ADF and Storage versions through REST v2", async () => {
     const calls: string[] = [];
-    globalThis.fetch = (async (input: string | URL | Request) => {
-      const url = String(input);
-      calls.push(url);
-      const parsed = new URL(url);
-      if (parsed.pathname.includes("/api/v2/pages/")) {
-        return historicalAdf(Number(parsed.searchParams.get("version")));
-      }
-      return historicalStorage(7);
-    }) as typeof fetch;
+    routeCloudVersionReads({
+      adf: (url) => historicalAdf(requestedVersion(url)),
+      storage: (url) => historicalStorageV2(requestedVersion(url)),
+    }, calls);
 
     const source = await new ConfluenceClient(
       cloudProfile("https://diff-source.example.invalid"),
@@ -108,26 +138,22 @@ describe("version-bound page diff acquisition", () => {
       },
       storageSidecar: "<p>Storage 7</p>",
     });
-    expect(calls).toHaveLength(2);
-    const v2 = new URL(calls.find((url) => url.includes("/api/v2/"))!);
-    expect(v2.pathname).toBe("/wiki/api/v2/pages/123");
-    expect(v2.searchParams.get("body-format")).toBe("atlas_doc_format");
-    expect(v2.searchParams.get("version")).toBe("7");
-    const v1 = new URL(calls.find((url) => url.includes("/rest/api/"))!);
-    expect(v1.pathname).toBe("/wiki/rest/api/content/123/version/7");
-    expect(v1.searchParams.get("expand")).toContain("content.body.storage");
+    expect(calls.some((url) => url.includes("/rest/api/"))).toBe(false);
+    const bodyReads = calls.map((url) => new URL(url)).filter((url) => url.searchParams.has("body-format"));
+    expect(bodyReads.map((url) => [url.pathname, url.searchParams.get("body-format"), url.searchParams.get("version")]).sort())
+      .toEqual([
+        ["/wiki/api/v2/pages/123", "atlas_doc_format", "7"],
+        ["/wiki/api/v2/pages/123", "storage", "7"],
+      ]);
   });
 
   test("uses exact Storage only when versioned ADF is unavailable", async () => {
-    globalThis.fetch = (async (input: string | URL | Request) => {
-      const url = String(input);
-      if (url.includes("/api/v2/")) {
-        return new Response(JSON.stringify({
-          message: "Invalid body-format atlas_doc_format: unsupported value",
-        }), { status: 400, headers: { "content-type": "application/json" } });
-      }
-      return historicalStorage(4, "<p>Fallback</p>");
-    }) as typeof fetch;
+    routeCloudVersionReads({
+      adf: () => new Response(JSON.stringify({
+        message: "Invalid body-format atlas_doc_format: unsupported value",
+      }), { status: 400, headers: { "content-type": "application/json" } }),
+      storage: () => historicalStorageV2(4, "<p>Fallback</p>"),
+    });
 
     const source = await new ConfluenceClient(
       cloudProfile("https://diff-fallback.example.invalid"),
@@ -141,17 +167,10 @@ describe("version-bound page diff acquisition", () => {
   });
 
   test("treats an omitted exact-version ADF member as unavailable", async () => {
-    globalThis.fetch = (async (input: string | URL | Request) => {
-      const url = String(input);
-      if (url.includes("/api/v2/")) {
-        return new Response(JSON.stringify({
-          id: "123",
-          version: { number: 4 },
-          body: {},
-        }), { status: 200, headers: { "content-type": "application/json" } });
-      }
-      return historicalStorage(4, "<p>Fallback</p>");
-    }) as typeof fetch;
+    routeCloudVersionReads({
+      adf: () => Response.json({ id: "123", version: { number: 4 }, body: {} }),
+      storage: () => historicalStorageV2(4, "<p>Fallback</p>"),
+    });
 
     const source = await new ConfluenceClient(
       cloudProfile("https://diff-omitted.example.invalid"),
@@ -161,17 +180,10 @@ describe("version-bound page diff acquisition", () => {
   });
 
   test("does not disguise a malformed ADF response as representation fallback", async () => {
-    globalThis.fetch = (async (input: string | URL | Request) => {
-      const url = String(input);
-      if (url.includes("/api/v2/")) {
-        return new Response(JSON.stringify({
-          id: "123",
-          version: { number: 4 },
-          body: "malformed",
-        }), { status: 200, headers: { "content-type": "application/json" } });
-      }
-      return historicalStorage(4, "<p>Must not become fallback</p>");
-    }) as typeof fetch;
+    routeCloudVersionReads({
+      adf: () => Response.json({ id: "123", version: { number: 4 }, body: "malformed" }),
+      storage: () => historicalStorageV2(4, "<p>Must not become fallback</p>"),
+    });
 
     await expect(new ConfluenceClient(
       cloudProfile("https://diff-malformed.example.invalid"),
@@ -182,14 +194,12 @@ describe("version-bound page diff acquisition", () => {
 
   test("fails closed on ADF version mismatch and authorization errors", async () => {
     let mode: "mismatch" | "denied" = "mismatch";
-    globalThis.fetch = (async (input: string | URL | Request) => {
-      const url = String(input);
-      if (!url.includes("/api/v2/")) return historicalStorage(5);
-      if (mode === "denied") {
-        return new Response(JSON.stringify({ message: "denied" }), { status: 403 });
-      }
-      return historicalAdf(6);
-    }) as typeof fetch;
+    routeCloudVersionReads({
+      adf: () => mode === "denied"
+        ? new Response(JSON.stringify({ message: "denied" }), { status: 403 })
+        : historicalAdf(6),
+      storage: () => historicalStorageV2(5),
+    });
     const client = new ConfluenceClient(
       cloudProfile("https://diff-fail-closed.example.invalid"),
     );
@@ -238,10 +248,11 @@ describe("version-bound page diff acquisition", () => {
     const sentinel = "PRIVATE-DIFF-BODY-7f42";
     const sink = new CaptureSink();
     Logger.configure({ level: "debug", sink, enableGlobal: false, enableProject: false });
-    globalThis.fetch = (async (input: string | URL | Request) =>
-      String(input).includes("/api/v2/")
-        ? historicalAdf(8, `{"version":1,"type":"doc","content":[{"type":"text","text":"${sentinel}"}]}`)
-        : historicalStorage(8, `<p>${sentinel}</p>`)) as typeof fetch;
+    const calls: string[] = [];
+    routeCloudVersionReads({
+      adf: () => historicalAdf(8, `{"version":1,"type":"doc","content":[{"type":"text","text":"${sentinel}"}]}`),
+      storage: () => historicalStorageV2(8, `<p>${sentinel}</p>`),
+    }, calls);
 
     await new ConfluenceClient(
       cloudProfile("https://diff-logging.example.invalid"),
@@ -249,7 +260,7 @@ describe("version-bound page diff acquisition", () => {
 
     expect(JSON.stringify(sink.entries)).not.toContain(sentinel);
     expect(sink.entries.filter((entry) => entry.type === "api.response"))
-      .toHaveLength(2);
+      .toHaveLength(calls.length);
   });
 
   test("normalizes a mixed Cloud pair to exact Storage on both sides", () => {
@@ -279,16 +290,10 @@ describe("version-bound page diff acquisition", () => {
   });
 
   test("readPageDiffPair retains ADF only when both versions provide it", async () => {
-    globalThis.fetch = (async (input: string | URL | Request) => {
-      const url = new URL(String(input));
-      const pathVersion = Number(url.pathname.split("/").at(-1));
-      const version = url.pathname.includes("/api/v2/")
-        ? Number(url.searchParams.get("version"))
-        : pathVersion;
-      return url.pathname.includes("/api/v2/")
-        ? historicalAdf(version)
-        : historicalStorage(version);
-    }) as typeof fetch;
+    routeCloudVersionReads({
+      adf: (url) => historicalAdf(requestedVersion(url)),
+      storage: (url) => historicalStorageV2(requestedVersion(url)),
+    });
 
     const pair = await readPageDiffPair(
       new ConfluenceClient(cloudProfile("https://diff-pair.example.invalid")),
@@ -378,7 +383,7 @@ describe("version-bound page diff acquisition", () => {
     expect(result.changeSet.baseline).toMatchObject({
       representation: "storage",
       deployment: "cloud",
-      acquisition: "rest-v1",
+      acquisition: "rest-v2",
     });
     expect(result.changeSet.completeness.diagnostics).toContainEqual({
       code: "source-fallback",

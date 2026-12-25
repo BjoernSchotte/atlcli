@@ -230,16 +230,24 @@ describe("REST scope catalog providers", () => {
 
   test("resolves one exact Confluence page reference without widening it to its space", async () => {
     globalThis.fetch = mock((url: string) => {
-      expect(url).toContain("/wiki/rest/api/content/1001");
+      const { pathname } = new URL(url);
+      const body = pathname === "/wiki/api/v2/pages/1001"
+        ? {
+            id: "1001",
+            title: "Exact linked implementation page",
+            spaceId: "9",
+            version: { number: 7 },
+            body: { storage: { value: "<p>Private fixture body.</p>" } },
+            _links: { webui: "/spaces/DOCSY/pages/1001" },
+          }
+        : pathname === "/wiki/api/v2/pages/1001/ancestors"
+          ? { results: [] }
+          : pathname === "/wiki/api/v2/spaces/9"
+            ? { id: "9", key: "DOCSY", name: "Docs" }
+            : undefined;
+      if (!body) throw new Error(`Unexpected exact-reference request: ${url}`);
       return Promise.resolve(
-        new Response(JSON.stringify({
-          id: "1001",
-          title: "Exact linked implementation page",
-          space: { key: "DOCSY" },
-          version: { number: 7 },
-          body: { storage: { value: "<p>Private fixture body.</p>" } },
-          _links: { base: tenantOrigin, webui: "/wiki/spaces/DOCSY/pages/1001" },
-        }), {
+        new Response(JSON.stringify(body), {
           status: 200,
           headers: { "Content-Type": "application/json" },
         }),
@@ -283,11 +291,16 @@ describe("REST scope catalog providers", () => {
           fields: { summary: "Wrong issue", project: { id: "1", key: "ATLCLI", name: "atlcli" } },
         }), { status: 200, headers: { "Content-Type": "application/json" } }));
       }
-      if (url.includes("/wiki/rest/api/content/1001")) {
+      if (url.includes("/wiki/api/v2/pages/1001/ancestors")) {
+        return Promise.resolve(new Response(JSON.stringify({ results: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }));
+      }
+      if (url.includes("/wiki/api/v2/pages/1001")) {
         return Promise.resolve(new Response(JSON.stringify({
           id: "1002",
           title: "Wrong page",
-          space: { key: "DOCSY" },
           body: { storage: { value: "<p>Private fixture body.</p>" } },
         }), { status: 200, headers: { "Content-Type": "application/json" } }));
       }
@@ -435,11 +448,12 @@ describe("REST scope catalog providers", () => {
 
   test("resolves an exact Confluence link through a cancellable space read", async () => {
     let observedSignal: AbortSignal | null | undefined;
-    globalThis.fetch = mock((_url: string, init: RequestInit) => {
+    globalThis.fetch = mock((url: string, init: RequestInit) => {
       observedSignal = init.signal;
+      expect(new URL(url).searchParams.get("keys")).toBe("DOCS");
       return Promise.resolve(
         new Response(
-          JSON.stringify({ id: "1", key: "DOCS", name: "Docs", status: "current" }),
+          JSON.stringify({ results: [{ id: "1", key: "DOCS", name: "Docs", status: "current" }] }),
           { status: 200, headers: { "Content-Type": "application/json" } },
         ),
       );
