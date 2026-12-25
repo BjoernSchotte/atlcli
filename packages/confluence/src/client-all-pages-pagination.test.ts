@@ -10,10 +10,18 @@ function client(port: number): ConfluenceClient {
     deploymentType: "cloud", auth: { type: "apiToken", email: "fixture@example.com", token: "fixture" } });
 }
 
+/** Data Center at a `/wiki` context path, which keeps the v1 content listings. */
+function dataCenterClient(port: number): ConfluenceClient {
+  return new ConfluenceClient({ name: "fixture", baseUrl: `http://127.0.0.1:${port}/wiki`,
+    deploymentType: "data-center", auth: { type: "apiToken", email: "fixture@example.com", token: "fixture" } });
+}
+
 it("getAllPages (space scope) follows the next link after a short page", async () => {
   const server = Bun.serve({ port: 0, fetch(request) {
     const url = new URL(request.url);
-    if (url.pathname.endsWith("/space/DOCSY")) return Response.json({ id: "1", key: "DOCSY", name: "Docs" });
+    if (url.pathname.endsWith("/api/v2/spaces") && url.searchParams.get("keys") === "DOCSY") {
+      return Response.json({ results: [{ id: "1", key: "DOCSY", name: "Docs" }] });
+    }
     if (!url.pathname.endsWith("/api/v2/spaces/1/pages")) return new Response("unexpected", { status: 404 });
     const second = url.searchParams.get("cursor") === "next";
     return Response.json({
@@ -47,7 +55,7 @@ it("getAllPages (tree scope) follows the next link after a short page", async ()
   } finally { server.stop(true); }
 });
 
-// Cloud emits site-relative next links (`/wiki/rest/api/...`) as well as
+// Confluence emits site-relative next links (`/wiki/rest/api/...`) as well as
 // product-relative ones. Stripping only a leading `/rest/api` requested
 // `/wiki/rest/api/wiki/rest/api/...` and lost every page after the first.
 it("v1 listings follow a site-relative /wiki/rest/api next link", async () => {
@@ -69,7 +77,7 @@ it("v1 listings follow a site-relative /wiki/rest/api next link", async () => {
     return new Response("unexpected " + url.pathname, { status: 404 });
   } });
   try {
-    const c = client(server.port!);
+    const c = dataCenterClient(server.port!);
     expect((await c.getAllPages({ scope: { type: "tree", ancestorId: "42" } })).map((page) => page.id)).toEqual(["1", "2"]);
     expect((await c.findPagesByTitle("T")).map((page) => page.id)).toEqual(["3", "4"]);
     expect((await c.getChildrenWithPosition("9")).map((page) => page.id)).toEqual(["5", "6"]);

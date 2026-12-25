@@ -18,7 +18,7 @@ test("counts v1, v2 retries, binary and multipart HTTP attempts without exposing
     const client = new ConfluenceClient({ name: "fixture", baseUrl: `http://127.0.0.1:${server.port}`,
       deploymentType: "cloud", auth: { type: "apiToken", email: "fixture@example.test", token: "fixture" } });
     expect(client.getRequestStats()).toEqual({ requests: 0, rateLimits: 0 });
-    await client.getSpace("DOCSY");
+    await client.getJson("/rest/api/user/current");
     await client.getPagesBulk(["1"]);
     await client.downloadAttachment({ downloadUrl: "/download/attachments/1/fixture.txt" });
     // Upload's empty result is rejected by the parser, after the HTTP attempt.

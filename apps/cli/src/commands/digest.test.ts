@@ -79,6 +79,15 @@ beforeAll(async () => {
           });
         case "/wiki/rest/api/content/12/child/comment":
           return Response.json({ results: [] });
+        case "/wiki/api/v2/pages/11/inline-comments":
+          return Response.json({
+            results: [{ id: "31", title: "Re: My page", pageId: "11", resolutionStatus: "open", version: { authorId: "other", createdAt: ago(600) } }],
+            _links: {},
+          });
+        case "/wiki/api/v2/pages/12/inline-comments":
+          return Response.json({ results: [], _links: {} });
+        case "/wiki/rest/api/user":
+          return Response.json({ accountId: url.searchParams.get("accountId"), displayName: "Eve" });
       }
       return Response.json({ message: `stub: no route for ${url.pathname}` }, { status: 404 });
     },
@@ -132,7 +141,9 @@ describe("atlcli digest", () => {
     expect(digest.jira.changed[0].changes[0]).toMatchObject({ field: "status", to: "In Progress", author: "Ann" });
     expect(digest.confluence.mentions.map((p: { id: string }) => p.id)).toEqual(["13"]);
     expect(digest.confluence.comments.map((c: { id: string }) => c.id)).toEqual(["21"]);
-    expect(digest.confluence.openInline.map((c: { id: string }) => c.id)).toEqual(["31"]);
+    expect(digest.confluence.openInline).toEqual([
+      expect.objectContaining({ id: "31", pageId: "11", pageTitle: "My page", author: "Eve", location: "inline" }),
+    ]);
     const state = await readState();
     expect(state.schemaVersion).toBe(2);
     expect(Date.parse(state.jira.lastRunAt)).toBeGreaterThanOrEqual(before - 1000);

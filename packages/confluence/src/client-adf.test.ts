@@ -30,9 +30,12 @@ function storageResponse(id = "123", version = 7, storage = "<p>Storage</p>"): R
       title: "Synthetic page",
       version: { number: version },
       space: { key: "TEST" },
+      spaceId: "1",
       ancestors: [],
       body: { storage: { value: storage } },
       metadata: { labels: { results: [] }, properties: { editor: { value: "v2" } } },
+      labels: { results: [] },
+      properties: { results: [{ key: "editor", value: "v2" }] },
     }),
     { status: 200, headers: { "content-type": "application/json" } },
   );
@@ -55,6 +58,27 @@ function adfResponse(
   );
 }
 
+/** A Storage body read: v2 `body-format=storage` on Cloud, v1 content on Data Center. */
+function isStorageRead(url: string): boolean {
+  return url.includes("/rest/api/content/") || new URL(url).searchParams.get("body-format") === "storage";
+}
+
+function isAdfRead(url: string): boolean {
+  return new URL(url).searchParams.get("body-format") === "atlas_doc_format";
+}
+
+function isBodyRead(url: string): boolean {
+  return isStorageRead(url) || isAdfRead(url);
+}
+
+/** The page metadata a Cloud Storage read also fetches: its ancestors and space key. */
+function metadataResponse(url: string): Response | undefined {
+  const { pathname } = new URL(url);
+  if (pathname.endsWith("/ancestors")) return Response.json({ results: [] });
+  if (/\/api\/v2\/spaces\/[^/]+$/.test(pathname)) return Response.json({ id: "1", key: "TEST", name: "Test" });
+  return undefined;
+}
+
 function routeBodyReads(options: {
   storage?: () => Response | Promise<Response>;
   adf?: () => Response | Promise<Response>;
@@ -63,7 +87,9 @@ function routeBodyReads(options: {
   globalThis.fetch = (async (input: string | URL | Request) => {
     const url = String(input);
     options.calls?.push(url);
-    if (url.includes("/rest/api/content/")) {
+    const metadata = metadataResponse(url);
+    if (metadata) return metadata;
+    if (isStorageRead(url)) {
       return (await options.storage?.()) ?? storageResponse();
     }
     if (url.includes("/api/v2/pages/")) {
@@ -140,8 +166,9 @@ describe("ConfluenceClient ADF page reads", () => {
     const pending = new ConfluenceClient(
       cloudProfile("https://dual-read.example.invalid"),
     ).getExportPageDetails("123");
-    await Promise.resolve();
-    expect(calls).toHaveLength(2);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(calls.filter(isStorageRead)).toHaveLength(1);
+    expect(calls.filter(isAdfRead)).toHaveLength(1);
 
     releaseStorage(storageResponse("123", 9, "<p>Sidecar</p>"));
     releaseAdf(adfResponse("123", 9, "opaque-adf"));
@@ -217,7 +244,9 @@ describe("ConfluenceClient ADF page reads", () => {
               _links: { next: "/wiki/api/v2/pages/123/attachments?cursor=next" },
             }), { status: 200, headers: { "content-type": "application/json" } });
       }
-      if (url.includes("/rest/api/content/")) return storageResponse();
+      const metadata = metadataResponse(url);
+      if (metadata) return metadata;
+      if (isStorageRead(url)) return storageResponse();
       return adfResponse("123", 7, adf);
     }) as typeof fetch;
 
@@ -252,7 +281,7 @@ describe("ConfluenceClient ADF page reads", () => {
     ).getExportPageDetailsWithMedia("123");
 
     expect(result.mediaAttachments).toBeUndefined();
-    expect(calls).toHaveLength(2);
+    expect(calls.filter(isBodyRead)).toHaveLength(2);
     expect(calls.some((url) => url.includes("/attachments"))).toBe(false);
   });
 
@@ -370,7 +399,9 @@ describe("ConfluenceClient ADF page reads", () => {
           _links: {},
         }), { status: 200, headers: { "content-type": "application/json" } });
       }
-      if (url.includes("/rest/api/content/")) return storageResponse();
+      const metadata = metadataResponse(url);
+      if (metadata) return metadata;
+      if (isStorageRead(url)) return storageResponse();
       return adfResponse("123", 7, adf);
     }) as typeof fetch;
 
@@ -414,7 +445,7 @@ describe("ConfluenceClient ADF page reads", () => {
     ).getExportPageDetailsWithMedia("123");
 
     expect(result.mediaAttachments).toBeUndefined();
-    expect(calls).toHaveLength(2);
+    expect(calls.filter(isBodyRead)).toHaveLength(2);
     expect(calls.some((url) => url.includes("/attachments"))).toBe(false);
   });
 
@@ -441,7 +472,6 @@ describe("ConfluenceClient ADF page reads", () => {
     globalThis.fetch = (async (input: string | URL | Request) => {
       const url = String(input);
       calls.push(url);
-      if (url.includes("/rest/api/content/")) return storageResponse();
       if (url.includes("/inline-comments/root-1/children")) {
         return new Response(JSON.stringify({
           results: [{
@@ -469,6 +499,9 @@ describe("ConfluenceClient ADF page reads", () => {
           _links: {},
         }), { status: 200, headers: { "content-type": "application/json" } });
       }
+      const metadata = metadataResponse(url);
+      if (metadata) return metadata;
+      if (isStorageRead(url)) return storageResponse();
       return adfResponse("123", 7, adf);
     }) as typeof fetch;
 
@@ -710,7 +743,9 @@ describe("ConfluenceClient ADF page reads", () => {
     let storageAborted = false;
     globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) => {
       const url = String(input);
-      if (url.includes("/rest/api/content/")) {
+      const metadata = metadataResponse(url);
+      if (metadata) return Promise.resolve(metadata);
+      if (isStorageRead(url)) {
         return new Promise<Response>((_resolve, reject) => {
           const signal = init?.signal;
           const onAbort = (): void => {
@@ -733,11 +768,11 @@ describe("ConfluenceClient ADF page reads", () => {
 
   test("propagates external cancellation to both body reads", async () => {
     const observed: AbortSignal[] = [];
-    globalThis.fetch = ((_input: string | URL | Request, init?: RequestInit) =>
+    globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) =>
       new Promise<Response>((_resolve, reject) => {
         const signal = init?.signal;
         if (!signal) throw new Error("expected a signal");
-        observed.push(signal);
+        if (isBodyRead(String(input))) observed.push(signal);
         const onAbort = (): void => reject(signal.reason ?? new Error("aborted"));
         if (signal.aborted) onAbort();
         else signal.addEventListener("abort", onAbort, { once: true });
@@ -747,7 +782,7 @@ describe("ConfluenceClient ADF page reads", () => {
     const pending = new ConfluenceClient(
       cloudProfile("https://external-cancel.example.invalid"),
     ).getExportPageDetails("123", { signal: abort.signal });
-    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(observed).toHaveLength(2);
     abort.abort(new Error("synthetic stop"));
 
@@ -838,9 +873,8 @@ describe("ConfluenceClient ADF page reads", () => {
       { exportSourcePolicy: "storage-primary" },
     ).getExportPageDetails("123");
 
-    expect(calls).toHaveLength(1);
-    expect(calls[0]).toContain("/rest/api/content/123");
-    expect(calls[0]).not.toContain("/api/v2/");
+    expect(calls.filter(isAdfRead)).toEqual([]);
+    expect(calls.filter(isStorageRead).map((url) => new URL(url).pathname)).toEqual(["/wiki/api/v2/pages/123"]);
     expect(result.exportSource).toEqual({
       primary: { representation: "storage", value: "<p>rollback</p>" },
       sourceVersion: 9,
@@ -855,7 +889,9 @@ describe("ConfluenceClient ADF page reads", () => {
     globalThis.fetch = (async (input: string | URL | Request) => {
       const url = String(input);
       calls.push(url);
-      if (url.includes("/rest/api/content/")) return storageResponse("123", 7, "<p>fallback</p>");
+      const metadata = metadataResponse(url);
+      if (metadata) return metadata;
+      if (isStorageRead(url)) return storageResponse("123", 7, "<p>fallback</p>");
       if (url.startsWith(`${firstOrigin}/`)) {
         return new Response(
           JSON.stringify({ message: "Invalid body-format atlas_doc_format: unsupported value" }),
@@ -872,9 +908,9 @@ describe("ConfluenceClient ADF page reads", () => {
     const native = await new ConfluenceClient(cloudProfile(secondOrigin)).getExportPageDetails("123");
 
     expect(native.exportSource.primary.representation).toBe("atlas_doc_format");
-    expect(calls.filter((url) => url.startsWith(firstOrigin) && url.includes("/api/v2/")))
+    expect(calls.filter((url) => url.startsWith(firstOrigin) && isAdfRead(url)))
       .toHaveLength(1);
-    expect(calls.filter((url) => url.startsWith(secondOrigin) && url.includes("/api/v2/")))
+    expect(calls.filter((url) => url.startsWith(secondOrigin) && isAdfRead(url)))
       .toHaveLength(1);
   });
 
@@ -884,7 +920,9 @@ describe("ConfluenceClient ADF page reads", () => {
     let adfCalls = 0;
     globalThis.fetch = (async (input: string | URL | Request) => {
       const url = String(input);
-      if (url.includes("/api/v2/")) {
+      const metadata = metadataResponse(url);
+      if (metadata) return metadata;
+      if (isAdfRead(url)) {
         adfCalls += 1;
         if (round === 0) {
           return new Response(
@@ -914,7 +952,9 @@ describe("ConfluenceClient ADF page reads", () => {
     const sentinel = "PRIVATE-FIXTURE-SENTINEL-92f6d7";
     const sink = new CaptureSink();
     Logger.configure({ level: "debug", sink, enableGlobal: false, enableProject: false });
+    const calls: string[] = [];
     routeBodyReads({
+      calls,
       storage: () => storageResponse("123", 7, `<p>${sentinel}</p>`),
       adf: () => adfResponse("123", 7, `{"type":"doc","text":"${sentinel}"}`),
     });
@@ -927,8 +967,9 @@ describe("ConfluenceClient ADF page reads", () => {
     expect(result.exportSource.primary.value).toContain(sentinel);
     const logged = JSON.stringify(sink.entries);
     expect(logged).not.toContain(sentinel);
+    expect(calls.filter(isBodyRead)).toHaveLength(2);
     expect(sink.entries.filter((entry) => entry.type === "api.response"))
-      .toHaveLength(2);
+      .toHaveLength(calls.length);
     expect(logged).toContain("byteLength");
   });
 });

@@ -88,6 +88,31 @@ describe("Confluence research read boundary", () => {
     expect(JSON.stringify(events)).not.toContain("KB");
   });
 
+  it("reports REST v2 attempts and measured responses to the transport guard", async () => {
+    const body = JSON.stringify({ results: [{ id: "7", key: "KB", name: "KB", type: "global" }], _links: {} });
+    let calls = 0;
+    globalThis.fetch = (async () => {
+      calls += 1;
+      return new Response(body, { status: 200, headers: { "content-type": "application/json" } });
+    }) as unknown as typeof fetch;
+    const events: ConfluenceTransportEvent[] = [];
+    const client = new ConfluenceClient(profile, { observeTransport: (event) => events.push(event) });
+
+    expect((await client.listSpaces(1)).map((space) => space.key)).toEqual(["KB"]);
+    expect(events).toEqual([
+      { type: "attempt", method: "GET", attempt: 0 },
+      expect.objectContaining({ type: "response", status: 200, responseBytes: new TextEncoder().encode(body).byteLength }),
+    ]);
+
+    const budgeted = new ConfluenceClient(profile, {
+      guardTransport: (event) => {
+        if (event.type === "attempt") throw new Error("request budget exhausted");
+      },
+    });
+    await expect(budgeted.listSpaces(1)).rejects.toThrow("request budget exhausted");
+    expect(calls).toBe(1);
+  });
+
   it("normalizes a product-relative REST cursor under the configured wiki base", async () => {
     const urls: string[] = [];
     globalThis.fetch = (async (url: string | URL | Request) => {

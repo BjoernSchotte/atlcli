@@ -77,8 +77,28 @@ beforeAll(async () => {
       const pathname = new URL(req.url).pathname.replace(/^\/wiki/, "");
       if (req.method !== "GET") writes.push(`${req.method} ${pathname}`);
 
-      if (pathname === `/rest/api/content/${PAGE_ID}`) return Response.json(PAGE);
-      if (pathname === `/rest/api/content/${PAGE_ID}/child/attachment`) return Response.json({ results: [], size: 0 });
+      if (pathname === `/api/v2/pages/${PAGE_ID}`) {
+        return Response.json({
+          id: PAGE_ID,
+          title: PAGE.title,
+          spaceId: "1",
+          parentId: "f-team",
+          parentType: "folder",
+          authorId: "acc-1",
+          createdAt: PAGE.history.createdDate,
+          version: { number: 1, createdAt: PAGE.version.when, authorId: "acc-2" },
+          body: PAGE.body,
+          labels: { results: [] },
+          properties: { results: [] },
+          _links: { webui: `/pages/${PAGE_ID}` },
+        });
+      }
+      if (pathname === `/api/v2/pages/${PAGE_ID}/ancestors`) {
+        return Response.json({ results: PAGE.ancestors.map(({ id, type }) => ({ id, type })) });
+      }
+      if (pathname === `/api/v2/pages/${PAGE_ID}/attachments`) return Response.json({ results: [], _links: {} });
+      if (pathname === "/api/v2/spaces/1") return Response.json({ id: "1", key: "DOCSY", name: "Docs" });
+      if (pathname === "/rest/api/user") return Response.json({ accountId: "acc-1", displayName: "Fixture Author" });
       if (pathname === `/api/v2/pages/${PAGE_ID}/direct-children`) {
         return Response.json({ results: [child("f-below")], _links: {} });
       }

@@ -9,7 +9,7 @@
  *
  * That is also what makes the "thin adapter" assertions meaningful: the request
  * URLs and `RequestInit`s recorded here are produced by `ConfluenceClient`
- * itself (`/wiki/rest/api/content/…`, `credentials: "include"`,
+ * itself (`/wiki/api/v2/pages/…`, `credentials: "include"`,
  * `redirect: "manual"`), so a parallel `fetch()` implementation inside the port
  * would fail these tests rather than pass them.
  */
@@ -155,11 +155,11 @@ describe("ExportViewPort is a thin adapter over ConfluenceClient", () => {
     const { result } = await run();
 
     // The URL and RequestInit are ConfluenceClient's, not the port's: the
-    // `/wiki` context path, the v1 `/rest/api/content/{id}` shape with the
-    // export_view expand, and the session fingerprint.
+    // `/wiki` context path, the Cloud v2 `/api/v2/pages/{id}` shape with the
+    // export_view body format, and the session fingerprint.
     expect(log.urls).toHaveLength(1);
-    expect(log.urls[0]).toStartWith(`${SITE}/wiki/rest/api/content/${ROOT_ID}?`);
-    expect(decodeURIComponent(log.urls[0])).toContain("expand=body.export_view,version");
+    expect(log.urls[0]).toStartWith(`${SITE}/wiki/api/v2/pages/${ROOT_ID}?`);
+    expect(new URL(log.urls[0]).searchParams.get("body-format")).toBe("export_view");
     expect(log.inits[0].credentials).toBe("include");
     // `redirect: "manual"` is what makes assertNotAuthRedirect possible at all;
     // a hand-rolled fetch adapter would have had to reinvent it.
@@ -379,7 +379,7 @@ describe("embedded Whiteboard offline resolution", () => {
 describe("per-source-page context (contextFor passed through unchanged)", () => {
   it("resolves a child page's macro against THAT page, never the export root", async () => {
     const log = installFetch((url) => {
-      const id = url.includes(`/content/${CHILD_ID}`) ? CHILD_ID : ROOT_ID;
+      const id = url.includes(`/pages/${CHILD_ID}`) ? CHILD_ID : ROOT_ID;
       return new Response(
         JSON.stringify({
           id,
@@ -396,8 +396,8 @@ describe("per-source-page context (contextFor passed through unchanged)", () => 
         { id: CHILD_ID, version: 9, spaceKey: "DOCSY" },
       ],
     });
-    expect(log.urls.some((u) => u.includes(`/content/${ROOT_ID}?`))).toBe(true);
-    expect(log.urls.some((u) => u.includes(`/content/${CHILD_ID}?`))).toBe(true);
+    expect(log.urls.some((u) => u.includes(`/pages/${ROOT_ID}?`))).toBe(true);
+    expect(log.urls.some((u) => u.includes(`/pages/${CHILD_ID}?`))).toBe(true);
   });
 
   it("contextFor returns the page it was handed, verbatim", () => {

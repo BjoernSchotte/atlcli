@@ -53,6 +53,25 @@ beforeAll(async () => {
       requests.push({ method: request.method, pathname: url.pathname });
       requestUrls.push(url.toString());
 
+      if (request.method === "GET" && url.pathname === `/wiki/api/v2/pages/${PAGE_ID}/ancestors`) {
+        return Response.json({ results: [], _links: {} });
+      }
+      if (
+        request.method === "GET" &&
+        url.pathname === `/wiki/api/v2/pages/${PAGE_ID}` &&
+        url.searchParams.get("body-format") === "storage"
+      ) {
+        const version = Number(url.searchParams.get("version"));
+        const text = versionText[version];
+        if (text !== undefined) {
+          return Response.json({
+            id: PAGE_ID,
+            title: "Page Diff CLI Fixture",
+            version: { number: version },
+            body: { storage: { value: `<p>${text}</p>`, representation: "storage" } },
+          });
+        }
+      }
       if (request.method === "GET" && url.pathname === `/wiki/api/v2/pages/${PAGE_ID}`) {
         const version = Number(url.searchParams.get("version"));
         if (cloudMode === "fallback") {
@@ -82,15 +101,6 @@ beforeAll(async () => {
           body: { atlas_doc_format: { representation: "atlas_doc_format", value } },
         });
       }
-      const cloudHistory = url.pathname.match(
-        new RegExp(`^/wiki/rest/api/content/${PAGE_ID}/version/(\\d+)$`),
-      );
-      if (request.method === "GET" && cloudHistory) {
-        const version = Number(cloudHistory[1]);
-        const text = versionText[version];
-        if (text !== undefined) return Response.json(historical(version, text));
-      }
-
       if (request.method === "GET" && url.pathname === `/rest/api/content/${PAGE_ID}`) {
         return Response.json(page(CURRENT_VERSION, versionText[CURRENT_VERSION]!));
       }
@@ -372,8 +382,8 @@ describe("wiki page diff CLI shell", () => {
       },
       textDiff: { hasChanges: true },
     });
-    expect(requests).toHaveLength(4);
-    expect(requests.filter((request) => request.pathname.includes("/api/v2/"))).toHaveLength(2);
+    expect(requests).toHaveLength(6);
+    expect(requests.filter((request) => request.pathname.includes("/api/v2/"))).toHaveLength(6);
   }, 30_000);
 
   const usageCases: Array<{ args: string[]; message: string }> = [
@@ -515,15 +525,15 @@ describe("wiki page diff CLI shell", () => {
         summary: { noOp: false },
       },
     });
-    expect(requests).toHaveLength(4);
-    expect(requests.filter((request) => request.pathname.includes("/api/v2/"))).toHaveLength(2);
+    expect(requests).toHaveLength(6);
+    expect(requests.filter((request) => request.pathname.includes("/api/v2/"))).toHaveLength(6);
     for (const version of [2, 3]) {
       const requestUrl = requestUrls.find((value) => {
         const url = new URL(value);
-        return url.pathname.includes("/api/v2/") && url.searchParams.get("version") === String(version);
+        return url.pathname.includes("/api/v2/") && url.searchParams.get("version") === String(version) &&
+          url.searchParams.get("body-format") === "atlas_doc_format";
       });
       expect(requestUrl).toBeDefined();
-      expect(new URL(requestUrl!).searchParams.get("body-format")).toBe("atlas_doc_format");
     }
   }, 30_000);
 
@@ -537,8 +547,8 @@ describe("wiki page diff CLI shell", () => {
     expect(result.exitCode, result.stderr).toBe(0);
     expect(parseJson(result.stdout)).toMatchObject({
       changeSet: {
-        baseline: { representation: "storage", acquisition: "rest-v1" },
-        target: { representation: "storage", acquisition: "rest-v1" },
+        baseline: { representation: "storage", acquisition: "rest-v2" },
+        target: { representation: "storage", acquisition: "rest-v2" },
         completeness: {
           diagnostics: [{
             code: "source-fallback",
@@ -549,7 +559,8 @@ describe("wiki page diff CLI shell", () => {
         },
       },
     });
-    expect(requests).toHaveLength(4);
+    expect(requests).toHaveLength(6);
+    expect(requests.some((request) => request.pathname.includes("/rest/api/content/"))).toBe(false);
   }, 30_000);
 
   for (const mode of ["malformed", "mismatch", "denied", "rate-limit", "server-error"] as const) {

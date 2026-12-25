@@ -44,13 +44,14 @@ const json = (body: unknown, status = 200): Response =>
     headers: { "content-type": "application/json" },
   });
 
+/** A Cloud REST v2 page read with its Storage body and labels. */
 const pageBody = (id: string, title: string, version: number, storage = "<p>hi</p>") => ({
   id,
   title,
+  spaceId: "space-1",
   body: { storage: { value: storage } },
   version: { number: version },
-  space: { key: "DOCSY" },
-  metadata: { labels: { results: [{ name: "handbook" }] } },
+  labels: { results: [{ name: "handbook" }] },
 });
 
 /**
@@ -81,23 +82,24 @@ function siteRouter(url: URL): Response {
       _links: {},
     });
   }
+  if (path === "/api/v2/spaces/space-1") {
+    return json({ id: "space-1", key: "DOCSY", name: "Docs", homepageId: "1" });
+  }
   if (path === "/rest/api/content/search") {
     return json({ results: [{ id: "2", title: "Alpha", type: "page" }], _links: {} });
+  }
+  if (/^\/api\/v2\/pages\/\d+\/ancestors$/.test(path)) {
+    return json({ results: [], _links: {} });
   }
   const cloudPage = path.match(/^\/api\/v2\/pages\/(\d+)$/);
   if (cloudPage) {
     const id = cloudPage[1]!;
     const titles: Record<string, string> = { "1": "Root", "2": "Alpha", "3": "Beta" };
     const versions: Record<string, number> = { "1": 3, "2": 5, "3": 7 };
+    if (url.searchParams.get("body-format") === "storage") {
+      return json(pageBody(id, titles[id] ?? id, versions[id] ?? 1));
+    }
     return json({ id, title: titles[id] ?? id, version: { number: versions[id] ?? 1 } });
-  }
-  const page = path.match(/^\/rest\/api\/content\/(\d+)$/);
-  if (page) {
-    const id = page[1]!;
-    const titles: Record<string, string> = { "1": "Root", "2": "Alpha", "3": "Beta" };
-    const versions: Record<string, number> = { "1": 3, "2": 5, "3": 7 };
-    const body = pageBody(id, titles[id] ?? id, versions[id] ?? 1);
-    return json(body);
   }
   return json({ message: `unrouted ${path}` }, 404);
 }
@@ -126,11 +128,12 @@ describe("sessionTreeSource — session-backed port methods", () => {
     });
     // Session auth: cookies ride along, no Authorization header is built, and
     // the login bounce is not followed (all three come from ConfluenceClient).
-    const init = calls[0]!.init as RequestInit & { redirect?: string };
-    expect(init.credentials).toBe("include");
-    expect(init.redirect).toBe("manual");
-    expect((init.headers as Record<string, string>).Authorization).toBeUndefined();
-    expect(calls[0]!.url.startsWith(`${API}/rest/api/content/1`)).toBe(true);
+    for (const { init } of calls as Array<{ init: RequestInit & { redirect?: string } }>) {
+      expect(init.credentials).toBe("include");
+      expect(init.redirect).toBe("manual");
+      expect((init.headers as Record<string, string>).Authorization).toBeUndefined();
+    }
+    expect(calls.some(({ url }) => url.startsWith(`${API}/api/v2/pages/1?`))).toBe(true);
   });
 
   it("getChildren carries real UI positions and classifies non-pages honestly", async () => {
@@ -221,7 +224,9 @@ describe("sessionTreeSource — AbortSignal propagation", () => {
     controller.abort();
 
     await expect(pending).rejects.toThrow();
-    expect(seen).toHaveLength(1);
+    // The page read and its concurrent ancestors read, both ended by the signal.
+    expect(seen).toHaveLength(2);
+    expect(seen.every((signal) => signal.aborted)).toBe(true);
   });
 
   it("honors a per-call context signal even without an export signal", async () => {
@@ -263,9 +268,11 @@ describe("sessionTreeSource — behavior inherited from ConfluenceClient", () =>
     });
     const calls = route((url) => {
       const path = url.pathname.replace("/wiki", "");
-      if (path === "/rest/api/content/1") {
+      if (path === "/api/v2/pages/1" && url.searchParams.get("body-format") === "storage") {
         return json(pageBody("1", "Root", 3));
       }
+      if (path === "/api/v2/pages/1/ancestors") return json({ results: [] });
+      if (path === "/api/v2/spaces/space-1") return json({ id: "space-1", key: "DOCSY", name: "Docs" });
       if (path === "/api/v2/pages/1" && !path.endsWith("/attachments")) {
         return json({
           id: "1",
@@ -335,7 +342,8 @@ describe("sessionTreeSource — behavior inherited from ConfluenceClient", () =>
 
     const page = await sessionTreeSource(PAGE_URL).getPage("1", {});
     expect(page.title).toBe("Root");
-    expect(attempts).toBe(2);
+    // One 429, its retry, then the ancestors and space-key reads.
+    expect(attempts).toBe(4);
   });
 });
 

@@ -244,8 +244,13 @@ async function fetchConfluence(
             const top = pages.slice(0, opts.maxPages);
             for (let i = 0; i < top.length; i += COMMENT_READ_CONCURRENCY) {
               const wave = await Promise.all(
-                top.slice(i, i + COMMENT_READ_CONCURRENCY).map((page) =>
-                  client.listPageCommentsV1(page.id, { location: "inline", limit: 50 })
+                top.slice(i, i + COMMENT_READ_CONCURRENCY).map(async (page) =>
+                  // Cloud's v2 comment listing names no page title; the search did.
+                  (await client.listPageCommentsV1(page.id, { location: "inline", limit: 50 })).map((comment) =>
+                    comment.container?.title || !page.title
+                      ? comment
+                      : { ...comment, container: { ...comment.container, id: comment.container?.id ?? page.id, title: page.title } }
+                  )
                 )
               );
               out.push(...wave.flat());

@@ -53,7 +53,7 @@ function serve(fail: Record<string, number> = {}) {
           ? { next: `/rest/api/content/search?cql=${encodeURIComponent(cql)}&cursor=2` } : {},
       });
     }
-    const version = /^\/rest\/api\/content\/(f\d)$/.exec(path);
+    const version = /^\/api\/v2\/folders\/(f\d)$/.exec(path);
     if (version) return Response.json({ id: version[1], version: { number: 4 } });
     return new Response("unexpected " + path, { status: 404 });
   } });
@@ -107,7 +107,7 @@ it("getAllFoldersWithVersions returns every folder with its version", async () =
 });
 
 it("a folder deleted meanwhile (404) is left out", async () => {
-  const { server } = serve({ "/rest/api/content/f2": 404 });
+  const { server } = serve({ "/api/v2/folders/f2": 404 });
   try {
     const folders = await client(server.port!).getAllFoldersWithVersions({ scope: { type: "tree", ancestorId: "10" } });
     expect(folders.map((f) => f.id)).toEqual(["f1"]);
@@ -118,7 +118,7 @@ it("a folder deleted meanwhile (404) is left out", async () => {
 
 // A swallowed failure made the folder vanish from the listing, and the poller
 // turned that into a `deleted` event.
-for (const [path, status] of [["/rest/api/content/search", 500], ["/rest/api/content/f2", 500], ["/rest/api/content/f2", 403]] as const) {
+for (const [path, status] of [["/rest/api/content/search", 500], ["/api/v2/folders/f2", 500], ["/api/v2/folders/f2", 403]] as const) {
   it(`a ${status} on ${path} fails the folder listing instead of dropping folders`, async () => {
     const { server } = serve({ [path]: status });
     try {

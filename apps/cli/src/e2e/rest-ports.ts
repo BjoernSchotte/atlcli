@@ -4,10 +4,11 @@
  *
  * Page/issue CRUD and listing go through `ConfluenceClient` / `JiraClient` so
  * live E2E traffic uses the same retry, auth and pagination code paths the
- * product does. The two **property** endpoints are the exception: neither
- * client wraps content properties / issue properties today, so those are issued
- * directly against the same base URL with the same `Authorization` header
- * rather than growing the shared clients' public API for a test-only need.
+ * product does. Confluence Cloud page properties go through the client's v2
+ * property methods. The other **property** endpoints are the exception: Data
+ * Center content properties and Jira issue properties are issued directly
+ * against the same base URL with the same `Authorization` header rather than
+ * growing the shared clients' public API for a test-only need.
  *
  * @module
  */
@@ -88,6 +89,10 @@ export function createConfluencePort(profile: Profile): E2eConfluencePort {
     },
 
     async setPageProperty(pageId, key, value) {
+      if (client.deploymentType === "cloud") {
+        await client.upsertPageProperty(pageId, key, encodeRunId(value));
+        return;
+      }
       // Mirrors the client's own `setEditorVersion` dance: read the current
       // version to PUT over it, POST when the property does not exist yet.
       const existing = await fetch(propertyUrl(pageId, key), { headers: propertyHeaders() });
@@ -118,9 +123,12 @@ export function createConfluencePort(profile: Profile): E2eConfluencePort {
     },
 
     async getPageProperty(pageId, key) {
-      const response = await fetch(propertyUrl(pageId, key), { headers: propertyHeaders() });
       // A missing property is the common case, not an error — and it means
       // "not ours", which the sweeper treats as do-not-delete.
+      if (client.deploymentType === "cloud") {
+        return decodeRunId(await client.getPagePropertyByKey(pageId, key).catch(() => undefined));
+      }
+      const response = await fetch(propertyUrl(pageId, key), { headers: propertyHeaders() });
       if (!response.ok) return undefined;
       const data = (await readJson(response)) as { value?: unknown } | undefined;
       return decodeRunId(data?.value);

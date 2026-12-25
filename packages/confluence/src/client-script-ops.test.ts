@@ -57,19 +57,36 @@ test("deletePageProperty deletes by id on Cloud and skips an absent key", async 
   expect(calls.filter((c) => c.method === "DELETE").map((c) => c.path)).toEqual(["/wiki/api/v2/pages/42/properties/9"]);
 });
 
-test("createBlogPost posts a blogpost in storage format", async () => {
-  const calls = stub(() => Response.json({ id: "77", version: { number: 1 } }));
+test("createBlogPost posts a blogpost to /blogposts in the space's id on Cloud", async () => {
+  const calls = stub((c) =>
+    c.path === "/wiki/api/v2/spaces"
+      ? Response.json({ results: [{ id: "5", key: "DOCSY", name: "Docs" }] })
+      : Response.json({ id: "77", spaceId: "5", title: "News", version: { number: 1 } }),
+  );
   expect(await new ConfluenceClient(cloud).createBlogPost({ spaceKey: "DOCSY", title: "News", storage: "<p>Hi</p>" })).toEqual({ id: "77", version: 1 });
+  expect(calls[0]).toMatchObject({ method: "GET", path: "/wiki/api/v2/spaces" });
+  expect(calls[1]).toMatchObject({
+    method: "POST",
+    path: "/wiki/api/v2/blogposts",
+    query: "",
+    body: { spaceId: "5", status: "current", title: "News", body: { representation: "storage", value: "<p>Hi</p>" } },
+  });
+  expect(calls).toHaveLength(2);
+});
+
+test("createBlogPost posts a blogpost in storage format on Data Center", async () => {
+  const calls = stub(() => Response.json({ id: "77", version: { number: 1 } }));
+  expect(await new ConfluenceClient(dc).createBlogPost({ spaceKey: "DOCSY", title: "News", storage: "<p>Hi</p>" })).toEqual({ id: "77", version: 1 });
   expect(calls[0]).toMatchObject({
     method: "POST",
-    path: "/wiki/rest/api/content",
+    path: "/confluence/rest/api/content",
     body: { type: "blogpost", title: "News", space: { key: "DOCSY" }, body: { storage: { value: "<p>Hi</p>", representation: "storage" } } },
   });
 });
 
-test("listSpaces pages with start and filters by type", async () => {
+test("listSpaces pages with start and filters by type on Data Center", async () => {
   const calls = stub(() => Response.json({ results: [{ id: 1, key: "A", name: "A", type: "global" }] }));
-  await new ConfluenceClient(cloud).listSpaces(50, { start: 100, type: "global" });
+  await new ConfluenceClient(dc).listSpaces(50, { start: 100, type: "global" });
   expect(calls[0]!.query).toBe("?limit=50&start=100&type=global");
 });
 

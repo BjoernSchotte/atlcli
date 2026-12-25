@@ -37,10 +37,13 @@ const pageJson = () =>
       title: "Session Page",
       body: { storage: { value: "<h1>Hello</h1><p>world</p>" } },
       version: { number: 4 },
-      space: { key: "DOCSY" },
+      spaceId: "77",
     }),
     { status: 200, headers: { "content-type": "application/json" } }
   );
+
+const json = (body: unknown) =>
+  new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
 
 const attachmentsJson = () =>
   new Response(
@@ -49,18 +52,23 @@ const attachmentsJson = () =>
         {
           id: "att1",
           title: "diagram.png",
-          metadata: { mediaType: "image/png" },
-          extensions: { fileSize: 2048 },
+          mediaType: "image/png",
+          fileSize: 2048,
           version: { number: 1 },
-          _links: { download: "/download/attachments/123/diagram.png" },
+          downloadLink: "/download/attachments/123/diagram.png",
         },
       ],
     }),
     { status: 200, headers: { "content-type": "application/json" } }
   );
 
+/** Cloud REST v2: the page, its ancestors, its space key and its attachments. */
 function routeBoth(url: string): Response {
-  return url.includes("/child/attachment") ? attachmentsJson() : pageJson();
+  const { pathname } = new URL(url);
+  if (pathname.endsWith("/attachments")) return attachmentsJson();
+  if (pathname.endsWith("/ancestors")) return json({ results: [] });
+  if (pathname.endsWith("/spaces/77")) return json({ id: "77", key: "DOCSY", name: "Docs" });
+  return pageJson();
 }
 
 describe("classifyThrownError (pure taxonomy, PLAN §2.3)", () => {
@@ -225,12 +233,15 @@ describe("loadConfluencePage — session-auth read path (integration, mock fetch
     const err = (await loadConfluencePage("123", sessionProfile).catch((e) => e)) as ReadError;
     expect(err).toBeInstanceOf(ReadError);
     expect(err.kind).toBe("not-logged-in");
-    // No credentialed follow to the foreign login origin: exactly one fetch, and
-    // it went out with manual redirect + session credentials.
-    expect(calls).toBe(1);
-    expect(inits[0].redirect).toBe("manual");
-    expect(inits[0].credentials).toBe("include");
-    expect(new Headers(inits[0].headers).has("Authorization")).toBe(false);
+    // No credentialed follow to the foreign login origin: only the page read and
+    // its concurrent ancestors read went out, each with manual redirect +
+    // session credentials.
+    expect(calls).toBeLessThanOrEqual(2);
+    for (const init of inits) {
+      expect(init.redirect).toBe("manual");
+      expect(init.credentials).toBe("include");
+      expect(new Headers(init.headers).has("Authorization")).toBe(false);
+    }
   });
 
   it("regression (finding #4): a raw 302 status is classified as not-logged-in", async () => {
@@ -268,10 +279,10 @@ describe("loadConfluencePage — session-auth read path (integration, mock fetch
   it("keeps the page when attachment listing fails (best-effort)", async () => {
     // 403 (not 5xx) so the client does not retry — keeps the test fast.
     globalThis.fetch = mock((url: string) => {
-      if (url.includes("/child/attachment")) {
+      if (url.includes("/attachments")) {
         return Promise.resolve(new Response("forbidden", { status: 403 }));
       }
-      return Promise.resolve(pageJson());
+      return Promise.resolve(routeBoth(url));
     }) as unknown as typeof fetch;
 
     const loaded = await loadConfluencePage("123", sessionProfile);

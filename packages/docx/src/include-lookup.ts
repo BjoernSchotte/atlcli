@@ -58,8 +58,8 @@ function isAbortError(err: unknown): boolean {
  */
 export function classifyIncludeError(err: unknown): IncludeLookupOutcome {
   const message = err instanceof Error ? err.message : String(err);
-  if (/Confluence API error \(401\)/.test(message)) return { kind: "auth-failed" };
-  if (/Confluence API error \(40[34]\)/.test(message)) return { kind: "not-found-or-forbidden" };
+  if (/Confluence API(?: v2)? error \(401\)/.test(message)) return { kind: "auth-failed" };
+  if (/Confluence API(?: v2)? error \(40[34]\)/.test(message)) return { kind: "not-found-or-forbidden" };
   if (/^Rate limited by Confluence API/.test(message)) return { kind: "rate-limited" };
   return { kind: "transient-error", message };
 }

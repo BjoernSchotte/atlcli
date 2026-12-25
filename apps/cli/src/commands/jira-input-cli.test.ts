@@ -121,6 +121,9 @@ beforeAll(async () => {
       }
       if (path === "/rest/agile/1.0/board/9/epic") return Response.json({ values: [], total: 0 });
       if (path.endsWith("/content/55")) return Response.json({ id: "55", title: "Spec", type: "page", space: { key: "DOCSY" }, version: { number: 1 }, ancestors: [] });
+      if (path === "/wiki/api/v2/pages/55") return Response.json({ id: "55", title: "Spec", spaceId: "7", version: { number: 1 } });
+      if (path === "/wiki/api/v2/pages/55/ancestors") return Response.json({ results: [] });
+      if (path === "/wiki/api/v2/spaces/7") return Response.json({ id: "7", key: "DOCSY", name: "Docs" });
       return new Response(JSON.stringify({ message: `stub: no route for ${path}` }), { status: 404 });
     },
   });
